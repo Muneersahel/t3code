@@ -7,6 +7,7 @@ import {
   currentHelpers,
   foldedTopicThreads,
   isProjectTopic,
+  storedThread,
   storedThreadGroup,
   withProjectTopics,
 } from "./sidebarOverview.logic";
@@ -27,6 +28,7 @@ describe("withProjectTopics", () => {
     expect(listed[1]!.group?.id).toBe("g");
     expect(isProjectTopic(listed[2]!.group!.id)).toBe(true);
     expect(listed.map(storedThreadGroup)).toEqual([group, null, null]);
+    expect(listed.map(storedThread)).toEqual(threads);
     // Rows are memoized on the thread object.
     expect(withProjectTopics(threads, nameOf)[2]).toBe(listed[2]);
   });

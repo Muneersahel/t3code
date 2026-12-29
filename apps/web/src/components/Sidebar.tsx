@@ -203,6 +203,7 @@ import {
   isOpenThread,
   isProjectTopic,
   storedThreadGroup,
+  storedThread,
   foldedTopicThreads,
   overviewGroup,
   type OverviewGroup,
@@ -3239,7 +3240,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const selectionNow = new Date();
       const selectedThreads = threadKeys.flatMap((threadKey) => {
         const thread = threadByKeyRef.current.get(threadKey);
-        return thread ? [thread] : [];
+        return thread ? [storedThread(thread)] : [];
       });
       const settlingThreads = selectedThreads.filter(
         (thread) => thread.settledOverride !== "settled",
@@ -3594,10 +3595,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         // Search results also reach threads in collapsed shelves, which are not rendered rows.
-        const thread =
+        const listed =
           threadByKeyRef.current.get(threadKey) ??
           searchableThreads.find((candidate) => threadShellKey(candidate) === threadKey);
-        if (!thread) return;
+        if (!listed) return;
+        const thread = storedThread(listed);
         const threadWorkspacePath =
           thread.worktreePath ??
           projectByKey.get(`${thread.environmentId}:${thread.projectId}`)?.workspaceRoot ??

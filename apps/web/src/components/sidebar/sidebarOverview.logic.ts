@@ -99,10 +99,11 @@ export function withProjectTopics(
   });
 }
 
-/** The group the thread is stored in, not the topic it lists under. */
-export function storedThreadGroup(thread: SidebarThreadSummary): ThreadGroup | null {
-  return (sourceThreads.get(thread) ?? thread).group ?? null;
-}
+/** The thread as stored: in its own group, not the topic it lists under. */
+export const storedThread = (thread: SidebarThreadSummary) => sourceThreads.get(thread) ?? thread;
+
+export const storedThreadGroup = (thread: SidebarThreadSummary): ThreadGroup | null =>
+  storedThread(thread).group ?? null;
 
 const millis = (at: DateTime.Utc | null | undefined) => (at ? DateTime.toEpochMillis(at) : 0);
 
