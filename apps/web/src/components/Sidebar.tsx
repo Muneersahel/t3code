@@ -205,7 +205,6 @@ import {
   storedThreadGroup,
   foldedTopicThreads,
   overviewGroup,
-  sortNewestResultFirst,
   type OverviewGroup,
   withProjectTopics,
 } from "./sidebar/sidebarOverview.logic";
@@ -471,8 +470,8 @@ interface SidebarThreadPartitionInput {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly renamingRow: SidebarRenamingRow | null;
-  /** The open thread, while it stays in Ready to check. */
-  readonly heldReadyKey: string | null;
+  /** The open thread, while it stays in In progress. */
+  readonly heldOpenKey: string | null;
   readonly workingShelfEnabled: boolean;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
@@ -673,19 +672,17 @@ function useSidebarThreads(input: {
       ? settledTail.count
       : THREAD_LIST_SETTLED_INITIAL_COUNT;
 
-  // Opening a thread marks it read. Its row stays put until another thread opens.
-  const [readyKeys, setReadyKeys] = useState<readonly string[]>([]);
-  const [readyRoute, setReadyRoute] = useState<{ route: string | null; held: boolean }>({
+  // An open thread is read, so finishing would move its row. It stays put until another opens.
+  const [inProgressKeys, setInProgressKeys] = useState<readonly string[]>([]);
+  const [openRoute, setOpenRoute] = useState<{ route: string | null; held: boolean }>({
     route: null,
     held: false,
   });
-  if (readyRoute.route !== routeRowThreadKey) {
-    setReadyRoute({
-      route: routeRowThreadKey,
-      held: routeRowThreadKey !== null && readyKeys.includes(routeRowThreadKey),
-    });
+  const openIsInProgress = routeRowThreadKey !== null && inProgressKeys.includes(routeRowThreadKey);
+  if (openRoute.route !== routeRowThreadKey || (openIsInProgress && !openRoute.held)) {
+    setOpenRoute({ route: routeRowThreadKey, held: openIsInProgress });
   }
-  const heldReadyKey = readyRoute.held ? readyRoute.route : null;
+  const heldOpenKey = openRoute.held ? openRoute.route : null;
 
   const partition = partitionSidebarThreads({
     threads,
@@ -695,7 +692,7 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     renamingRow,
-    heldReadyKey,
+    heldOpenKey,
     workingShelfEnabled,
     sortActiveBySend: folderGroups !== null,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
@@ -703,8 +700,8 @@ function useSidebarThreads(input: {
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
-  const nextReadyKeys = partition.overview.ready.map(threadShellKey);
-  if (nextReadyKeys.join() !== readyKeys.join()) setReadyKeys(nextReadyKeys);
+  const nextInProgressKeys = partition.overview["in-progress"].map(threadShellKey);
+  if (nextInProgressKeys.join() !== inProgressKeys.join()) setInProgressKeys(nextInProgressKeys);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -844,7 +841,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     serverConfigs,
     optimisticDrop,
     renamingRow,
-    heldReadyKey,
+    heldOpenKey,
     workingShelfEnabled,
     sortActiveBySend,
   } = input;
@@ -856,7 +853,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     overviewGroup(
       thread,
       inboxObservation.isWorking(thread),
-      threadShellKey(thread) === heldReadyKey,
+      threadShellKey(thread) === heldOpenKey,
     );
   const liftWorking = workingShelfEnabled
     ? (thread: EnvironmentThreadShell) =>
@@ -922,12 +919,10 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   });
   const overview: Record<OverviewGroup, EnvironmentThreadShell[]> = {
     "needs-you": [],
-    ready: [],
     "in-progress": [],
   };
   for (const thread of sortWorkingThreadsBySend(partition.workingThreads))
     overview[groupOf(thread) ?? "in-progress"].push(thread);
-  overview.ready = sortNewestResultFirst(overview.ready);
   const draggableThreadKeys = resolveSidebarReorderableThreadKeys({
     threads: partition.visibleThreads,
     serverConfigs,
@@ -951,7 +946,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
-    workingThreads: [...overview["needs-you"], ...overview.ready, ...overview["in-progress"]],
+    workingThreads: [...overview["needs-you"], ...overview["in-progress"]],
     overview,
     snoozedThreads: partition.snoozedThreads,
     settledThreads: partition.settledThreads,
@@ -4415,7 +4410,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     const overviewHeadings = (
                       [
                         [gt`Needs you`, overview["needs-you"]],
-                        [gt`Ready to check`, overview.ready],
                         [gt`In progress`, overview["in-progress"]],
                       ] as const
                     ).flatMap(([label, threads]) =>

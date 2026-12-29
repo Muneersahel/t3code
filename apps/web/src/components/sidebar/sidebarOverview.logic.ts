@@ -17,24 +17,18 @@ export function threadNeedsYou(thread: SidebarThreadSummary): boolean {
   return NEEDS_YOU.has(resolveThreadListRowStatus(thread));
 }
 
-export type OverviewGroup = "needs-you" | "ready" | "in-progress";
+export type OverviewGroup = "needs-you" | "in-progress";
 
 /** Where a thread lists above the topics. Null when nothing about it is current. */
 export function overviewGroup(
   thread: SidebarThreadSummary,
   working: boolean,
-  /** The open thread, which was ready to check before the user opened it. */
+  /** The open thread, which was in progress when it was opened or since. */
   held: boolean,
 ): OverviewGroup | null {
   if (threadNeedsYou(thread)) return "needs-you";
-  if (working) return "in-progress";
-  return held || hasUnseenCompletion(thread) ? "ready" : null;
-}
-
-export function sortNewestResultFirst(threads: readonly SidebarThreadSummary[]) {
-  const endedAt = (thread: SidebarThreadSummary) =>
-    Date.parse(thread.latestRun?.completedAt ?? "") || 0;
-  return threads.toSorted((left, right) => endedAt(right) - endedAt(left));
+  // A finished thread keeps its place until the user has opened it.
+  return working || held || hasUnseenCompletion(thread) ? "in-progress" : null;
 }
 
 export function isOpenThread(thread: SidebarThreadSummary, now: string): boolean {

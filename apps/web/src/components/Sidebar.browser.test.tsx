@@ -1702,7 +1702,7 @@ describe("sidebar thread card layout", () => {
   });
 });
 
-it("lists what needs the user, finished work to check, work in progress, then topics by project", async () => {
+it("lists what needs the user, work in progress or just finished, then topics by project", async () => {
   await using _viewport = await useDesktopViewport();
   using stack = new DisposableStack();
   const previousSettings = getClientSettings();
@@ -1783,9 +1783,8 @@ it("lists what needs the user, finished work to check, work in progress, then to
   const expected = [
     "Needs you",
     "asks",
-    "Ready to check",
-    "finished",
     "In progress",
+    "finished",
     "grouped-working",
     "Release review",
     "Topics",
@@ -1815,6 +1814,24 @@ it("lists what needs the user, finished work to check, work in progress, then to
   ]);
   await screen.rerender(sidebar());
   await expect.poll(section).toBe("working");
+  open("grouped-idle");
+  await screen.rerender(sidebar());
+  await expect.poll(section).toBe("active");
+
+  // Finishing in front of the user reads it too, and must not move the row either.
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    thread("grouped-idle", { group }),
+    { ...finished, ...running("d") },
+  ]);
+  open("finished");
+  await screen.rerender(sidebar());
+  await expect.poll(section).toBe("working");
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    thread("grouped-idle", { group }),
+    { ...finished, lastVisitedAt: "2026-06-20T00:06:00.000Z" },
+  ]);
+  await screen.rerender(sidebar());
+  expect(section()).toBe("working");
   open("grouped-idle");
   await screen.rerender(sidebar());
   await expect.poll(section).toBe("active");
