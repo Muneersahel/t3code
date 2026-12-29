@@ -280,6 +280,7 @@ export interface MessagesTimelineHistoryControls {
 
 interface MessagesTimelineProps {
   pendingApprovals?: ReadonlyArray<PendingApproval>;
+  approvalsAboveComposer?: boolean;
   heldApprovalRequestIds?: ReadonlySet<string> | undefined;
   respondingRequestIds?: TimelineRowSharedState["respondingRequestIds"];
   canOperateThread?: boolean;
@@ -429,6 +430,7 @@ export function MessagesTimeline(props: MessagesTimelineProps) {
 
 const ConversationTimeline = memo(function ConversationTimeline({
   pendingApprovals = EMPTY_PENDING_APPROVALS,
+  approvalsAboveComposer = false,
   heldApprovalRequestIds,
   respondingRequestIds = EMPTY_RESPONDING_REQUEST_IDS,
   canOperateThread = false,
@@ -1552,6 +1554,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const sharedState: TimelineRowSharedState = {
     pendingApprovals: pendingApprovalsByRequestId,
+    approvalsAboveComposer,
     respondingRequestIds,
     canOperateThread,
     onRespondToApproval,

@@ -3067,6 +3067,11 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
   await expect
     .element(screen.getByLabelText("Command", { exact: true }))
     .toHaveTextContent("Command approval");
+  for (const timelineEntries of [entries(), []]) {
+    await screen.rerender(ui({ timelineEntries, approvalsAboveComposer: true }));
+    await expect.element(screen.getByText("Waiting for your approval").first()).toBeVisible();
+    await vi.waitFor(() => expect(screen.buttons("Approve")).toHaveLength(0));
+  }
   await screen.rerender(ui({ canOperateThread: false }));
   await expect.element(screen.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
   await vi.waitFor(() =>

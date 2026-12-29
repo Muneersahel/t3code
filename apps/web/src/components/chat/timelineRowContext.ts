@@ -49,6 +49,8 @@ export interface TurnItemSource {
 
 export interface TimelineRowSharedState {
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;
+  /** The composer shows the cards, so a row only says that its approval is waiting. */
+  approvalsAboveComposer: boolean;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
   canOperateThread: boolean;
   onRespondToApproval:

@@ -4,9 +4,10 @@ import {
   PUSH_HOOKS_APPROVAL_LABEL,
   PUSH_HOOKS_APPROVAL_QUESTION,
 } from "@t3tools/client-runtime/state/thread-requests";
+import type { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import { msg, T, useMessages, type Msg } from "gt-react";
 import { ShieldIcon } from "lucide-react";
-import { memo, use } from "react";
+import { memo, use, type ComponentProps } from "react";
 import { type PendingApproval } from "../../session-logic";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -27,13 +28,21 @@ const APPROVAL_PRESENTATION = {
 } satisfies Record<PendingApproval["requestKind"], { label: string; detailLabel: string | Msg }>;
 
 /** A pending approval as one card: what is asked, the request itself, then the answers. */
-export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalRow({
+const PendingApprovalCard = memo(function PendingApprovalCard({
   approval,
+  environmentId,
+  canOperateThread,
+  isResponding,
+  onRespondToApproval,
 }: {
   approval: PendingApproval;
+  environmentId: EnvironmentId;
+  canOperateThread: boolean;
+  isResponding: boolean;
+  onRespondToApproval:
+    | ComponentProps<typeof ComposerPendingApprovalActions>["onRespondToApproval"]
+    | undefined;
 }) {
-  const { respondingRequestIds, canOperateThread, onRespondToApproval, activeThreadEnvironmentId } =
-    use(TimelineRowCtx);
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
@@ -102,10 +111,10 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         onRespondToApproval ? (
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             <ComposerPendingApprovalActions
-              environmentId={activeThreadEnvironmentId}
+              environmentId={environmentId}
               requestId={approval.requestId}
               disabled={!canOperateThread}
-              isResponding={respondingRequestIds.includes(approval.requestId)}
+              isResponding={isResponding}
               canRespond={canRespond}
               options={approval.options}
               onRespondToApproval={onRespondToApproval}
@@ -120,3 +129,65 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
     </div>
   );
 });
+
+export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalRow({
+  approval,
+}: {
+  approval: PendingApproval;
+}) {
+  const {
+    approvalsAboveComposer,
+    respondingRequestIds,
+    canOperateThread,
+    onRespondToApproval,
+    activeThreadEnvironmentId,
+  } = use(TimelineRowCtx);
+  if (approvalsAboveComposer) {
+    return (
+      <p
+        data-v2-item-type="approval_request"
+        className="flex min-w-0 items-center gap-2 px-1 py-1 text-xs text-muted-foreground"
+      >
+        <ShieldIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
+        <T>Waiting for your approval</T>
+      </p>
+    );
+  }
+  return (
+    <PendingApprovalCard
+      approval={approval}
+      environmentId={activeThreadEnvironmentId}
+      canOperateThread={canOperateThread}
+      isResponding={respondingRequestIds.includes(approval.requestId)}
+      onRespondToApproval={onRespondToApproval}
+    />
+  );
+});
+
+/** The thread's own approvals, right above its composer so they never scroll out of reach. */
+export function ComposerPendingApprovals({
+  approvals,
+  heldRequestIds,
+  respondingRequestIds,
+  ...card
+}: Omit<ComponentProps<typeof PendingApprovalCard>, "approval" | "isResponding"> & {
+  approvals: ReadonlyArray<PendingApproval>;
+  /** Held back while the user types, so a card never lands under a keystroke. */
+  heldRequestIds: ReadonlySet<string>;
+  respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
+}) {
+  const shown = approvals.filter((approval) => !heldRequestIds.has(approval.requestId));
+  if (shown.length === 0) return null;
+  return (
+    <div className="mb-0.5 flex max-h-[min(24rem,40dvh)] flex-col overflow-auto">
+      {shown.map((approval) => (
+        <PendingApprovalCard
+          key={approval.requestId}
+          approval={approval}
+          isResponding={respondingRequestIds.includes(approval.requestId)}
+          {...card}
+        />
+      ))}
+    </div>
+  );
+}

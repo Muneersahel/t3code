@@ -8,6 +8,8 @@ import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
 import { useThreadTitle } from "../state/threadTitles";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
+import { ChildThreadQuestions } from "./chat/ChildThreadQuestions";
+import { ComposerPendingApprovals } from "./chat/TimelinePendingApprovalRow";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -4347,6 +4349,7 @@ export default function ChatView(props: ChatViewProps) {
                 <ThreadTimeline
                   turnNavigationRef={turnNavigationRef}
                   pendingApprovals={pendingApprovals}
+                  approvalsAboveComposer={composerMounted}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
                   onRespondToApproval={onRespondToApprovalStable}
@@ -4529,6 +4532,24 @@ export default function ChatView(props: ChatViewProps) {
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}
                     />
+                    {composerMounted ? (
+                      <>
+                        {activePendingUserInput === null ? (
+                          <ChildThreadQuestions
+                            threadRef={activeThreadRef}
+                            onOpenThread={onOpenRelatedThreadStable}
+                          />
+                        ) : null}
+                        <ComposerPendingApprovals
+                          approvals={pendingApprovals}
+                          heldRequestIds={heldApprovalRequestIds}
+                          environmentId={environmentId}
+                          canOperateThread={canOperateThread}
+                          respondingRequestIds={respondingRequestIds}
+                          onRespondToApproval={onRespondToApprovalStable}
+                        />
+                      </>
+                    ) : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
