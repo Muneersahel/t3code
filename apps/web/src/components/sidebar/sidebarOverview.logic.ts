@@ -1,3 +1,4 @@
+import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import {
@@ -35,6 +36,30 @@ export function isOpenThread(thread: SidebarThreadSummary, now: string): boolean
   return thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now });
 }
 
+/** The time a topic row shows. */
+const lastActive = (thread: SidebarThreadSummary) =>
+  Date.parse(resolveThreadActivityTimestamp(thread) ?? "") || 0;
+
+/** Lists each topic's threads latest first, below its pinned ones. Topics keep their places. */
+export function latestFirstInTopics(
+  threads: readonly SidebarThreadSummary[],
+): readonly SidebarThreadSummary[] {
+  const topics = new Map(
+    [...threadGroups(threads)].map(([id, members]) => [
+      id,
+      members
+        .toSorted((left, right) => {
+          const pinned = Number(right.pinnedAt != null) - Number(left.pinnedAt != null);
+          return pinned || (left.pinnedAt != null ? 0 : lastActive(right) - lastActive(left));
+        })
+        .values(),
+    ]),
+  );
+  return threads.map((thread) =>
+    thread.group ? (topics.get(thread.group.id)?.next().value ?? thread) : thread,
+  );
+}
+
 const RECENT_TOPIC_THREADS = 4;
 
 /**
@@ -45,8 +70,6 @@ export function foldedTopicThreads(
   members: readonly SidebarThreadSummary[],
   openThreadId: string | null,
 ): ReadonlySet<SidebarThreadSummary> {
-  const lastActive = (thread: SidebarThreadSummary) =>
-    Date.parse(resolveThreadActivityTimestamp(thread) ?? "") || 0;
   const folded = members
     .filter((thread) => thread.pinnedAt == null)
     .toSorted((left, right) => lastActive(right) - lastActive(left))

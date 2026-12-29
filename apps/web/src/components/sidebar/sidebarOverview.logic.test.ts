@@ -7,6 +7,7 @@ import {
   currentHelpers,
   foldedTopicThreads,
   isProjectTopic,
+  latestFirstInTopics,
   storedThread,
   storedThreadGroup,
   withProjectTopics,
@@ -78,6 +79,34 @@ it("shows helpers that finished beside a running one, not those from earlier wor
   expect(both.active.map(({ id }) => id)).toEqual(["running"]);
   expect(both.finished.map(({ id }) => id)).toEqual(["beside", "native-beside"]);
   expect(currentHelpers(parent, [earlier, beside])).toEqual({ active: [], finished: [] });
+});
+
+it("lists a topic's latest thread first, below its pinned ones, and leaves topics in place", () => {
+  const thread = (id: string, name: string | null, day: number, pinnedAt: string | null = null) =>
+    makeThreadFixture({
+      id: ThreadId.make(id),
+      pinnedAt,
+      group: name === null ? null : { id: name, name },
+      latestUserMessageAt: `2026-01-0${day}T00:00:00.000Z`,
+    });
+  const listed = latestFirstInTopics([
+    thread("shop-old", "shop", 1),
+    thread("shop-pinned", "shop", 1, "2026-01-02T00:00:00.000Z"),
+    thread("shop-new", "shop", 5),
+    thread("docs-old", "docs", 2),
+    thread("docs-new", "docs", 9),
+    thread("loose-old", null, 1),
+    thread("loose-new", null, 9),
+  ]);
+  expect(listed.map(({ id }) => id)).toEqual([
+    "shop-pinned",
+    "shop-new",
+    "shop-old",
+    "docs-new",
+    "docs-old",
+    "loose-old",
+    "loose-new",
+  ]);
 });
 
 it("folds a long topic to its pinned, latest and open threads", () => {

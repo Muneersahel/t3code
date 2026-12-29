@@ -60,6 +60,7 @@ import {
   pinnedThreadsByGroup,
   threadGroupDestinations,
   threadGroupPinTargets,
+  threadGroups,
 } from "@t3tools/client-runtime/state/thread-groups";
 import {
   filterSearchableThreads,
@@ -202,9 +203,10 @@ import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import {
   isOpenThread,
   isProjectTopic,
-  storedThreadGroup,
   storedThread,
+  storedThreadGroup,
   foldedTopicThreads,
+  latestFirstInTopics,
   overviewGroup,
   type OverviewGroup,
   withProjectTopics,
@@ -509,12 +511,17 @@ function deriveSidebarReorderKeys(input: {
   const activeKeysById = new Map<string, string | null>(
     input.threads.map((thread) => [threadShellKey(thread), thread.activeOrderKey ?? null] as const),
   );
-  for (const [thread, key] of activeSortKeys(
+  const sortKeys = activeSortKeys(
     input.activeThreads,
     input.workingShelfEnabled ? inboxActiveOrder(input.inboxReturnAt) : undefined,
     input.visibleThreads,
-  )) {
-    activeKeysById.set(threadShellKey(thread), key);
+  );
+  for (const [thread, key] of sortKeys) activeKeysById.set(threadShellKey(thread), key);
+  // A drop reads a topic's place from its first row, which is its latest thread and not the one
+  // that holds the place. Hand the topic's keys out in row order.
+  for (const members of threadGroups(input.activeThreads).values()) {
+    const keys = members.map((member) => sortKeys.get(member)!).toSorted();
+    members.forEach((member, index) => activeKeysById.set(threadShellKey(member), keys[index]!));
   }
   const reorderableKeys = new Set<string>();
   for (const key of input.draggableThreadKeys) {
@@ -929,8 +936,11 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     serverConfigs,
     connectedEnvironmentIds: input.connectedEnvironmentIds,
   });
+  const listTopics = workingShelfEnabled
+    ? latestFirstInTopics
+    : (list: readonly EnvironmentThreadShell[]) => list;
   return {
-    pinnedThreads:
+    pinnedThreads: listTopics(
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
         ? partition.pinnedThreads
         : orderItemsByPreferredIds({
@@ -938,8 +948,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
+    ),
     draggableThreadKeys,
-    activeThreads:
+    activeThreads: listTopics(
       optimisticDrop?.section !== "active" || optimisticDrop.order === null
         ? partition.activeThreads
         : orderItemsByPreferredIds({
@@ -947,6 +958,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
+    ),
     workingThreads: [...overview["needs-you"], ...overview["in-progress"]],
     overview,
     snoozedThreads: partition.snoozedThreads,
@@ -2915,6 +2927,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     const thread = threadByKey.get(activeKey);
     if (thread === undefined || listed === undefined) return null;
+    // A topic lists its latest thread first, so a drop within it has no place to keep.
+    if (
+      overviewEnabled &&
+      listed === "active" &&
+      target.section === "active" &&
+      target.group !== null &&
+      target.group === thread.group?.id
+    )
+      return null;
     // An unpinned member of a pinned group lists under Pinned. A drop there pins it.
     const source = listed === "pinned" && thread.pinnedAt == null ? "active" : listed;
     const plan = planSidebarThreadDrop({
