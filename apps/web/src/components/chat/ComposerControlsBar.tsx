@@ -56,6 +56,8 @@ export function ComposerControlsBar(props: {
   effortDisplay: EffortDisplay;
   /** The strip under a new thread names the permissions, so the row does not repeat them. */
   permissionsShownInStrip: boolean;
+  /** The controls sit in the strip under the composer, not in its footer. */
+  inStrip: boolean;
   compatibleRuntimeMode: RuntimeMode;
   defaultRuntimeMode: RuntimeMode | undefined;
   compatibleRuntimeModeOptions: ReadonlyArray<RuntimeModeOption>;
@@ -149,7 +151,7 @@ export function ComposerControlsBar(props: {
     collapsed: composerControlsCollapsed,
     measuredHiddenBlockCount,
   });
-  const controlSize = composerControlsCollapsed ? "xs" : "sm";
+  const controlSize = composerControlsCollapsed || props.inStrip ? "xs" : "sm";
   const gt = useGT();
   const m = useMessages();
   const applyThreadModelPick = useApplyThreadModelPick();
@@ -168,7 +170,13 @@ export function ComposerControlsBar(props: {
     promptUltrathink,
     onPromptEdit,
   });
-  const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const effort = describeComposerEffort(
+    traitsInput,
+    props.effortDisplay,
+    controlSize,
+    m,
+    props.inStrip,
+  );
   const restingBlockDefs = showModeBlock
     ? [
         {

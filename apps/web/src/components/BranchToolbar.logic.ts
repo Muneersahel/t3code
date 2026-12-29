@@ -86,16 +86,9 @@ export function shouldShowComposerContextStrip(input: {
   isDraftHeroState: boolean;
   persistInActiveThreads: boolean;
   hasActiveProject: boolean;
-  workspaceModesOffered: boolean;
-  showEnvironmentIndicator: boolean;
 }): boolean {
-  // A new thread always shows the strip, since it names the permissions the first send uses.
-  return (
-    input.hasActiveProject &&
-    (input.isDraftHeroState ||
-      (input.persistInActiveThreads &&
-        (input.workspaceModesOffered || input.showEnvironmentIndicator)))
-  );
+  // The strip holds the model and permissions, so it is worth a row even without a repository.
+  return input.hasActiveProject && (input.isDraftHeroState || input.persistInActiveThreads);
 }
 
 // Hysteresis prevents labels and icons from flapping at the width boundary.

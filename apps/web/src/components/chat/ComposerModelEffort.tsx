@@ -10,7 +10,7 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
-import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, ChevronUpIcon, GaugeIcon, WorkflowIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
@@ -91,6 +91,8 @@ export function describeComposerEffort(
   effortDisplay: EffortDisplay,
   size: ComposerControlSize,
   resolve: MessageResolver = mSource,
+  /** The strip has room to spell the level out, with its own icon. */
+  inStrip = false,
 ): { suffix: ReactNode; detail: string | null } {
   if (!traits) return { suffix: null, detail: null };
   const visibility = getTraitsSectionVisibility({ ...traits, resolve });
@@ -126,7 +128,7 @@ export function describeComposerEffort(
       : null;
   // Workflow levels such as Ultracode always show their name; the setting names every level.
   const word = glyph
-    ? (glyph.special ?? (effortDisplay === "label" ? glyph.label : null))
+    ? (glyph.special ?? (inStrip || effortDisplay === "label" ? glyph.label : null))
     : !reasoning
       ? null
       : reasoning.type === "boolean"
@@ -158,8 +160,10 @@ export function describeComposerEffort(
           "flex shrink-0 items-center gap-1.5 text-muted-foreground group-hover/model-trigger:text-foreground group-data-pressed/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground",
           // A word space after the model name: the regular trigger's gap is wider than one.
           size === "sm" && "-ms-0.5",
+          inStrip && "ms-2",
         )}
       >
+        {inStrip && word ? <GaugeIcon aria-hidden className="size-3" /> : null}
         {word ? (
           <span data-composer-control-label className="max-w-24 truncate">
             {word}

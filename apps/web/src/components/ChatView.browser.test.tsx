@@ -1365,6 +1365,30 @@ it("pastes oversized local files as path chips in full access and keeps the limi
     .not.toBeInTheDocument();
 });
 
+it("the strip under an open thread holds its model and permissions, and a phone keeps the model in the composer", async () => {
+  const thread = threadWithHistory("thread-strip", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`, () =>
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      persistComposerContextStrip: true,
+    }),
+  );
+  const strip = () => document.querySelector('[data-slot="composer-context-strip"]');
+  const inStrip = (shortcut: string) =>
+    strip()?.querySelector(`[data-composer-shortcut~="${shortcut}"]`) ?? null;
+  await vi.waitFor(() => {
+    expect(inStrip("composer.effort")).not.toBeNull();
+    expect(strip()?.querySelector('[aria-label^="Permissions"]')).not.toBeNull();
+  });
+
+  await page.viewport(420, 900);
+  await vi.waitFor(() => expect(inStrip("composer.effort")).toBeNull());
+  expect(strip()?.querySelector('[aria-label^="Permissions"]')).not.toBeNull();
+});
+
 it("opening the right panel keeps the chat on screen", async () => {
   const thread = threadWithHistory("thread-panel", 1);
   using _environment = installFakeEnvironment([thread]);
