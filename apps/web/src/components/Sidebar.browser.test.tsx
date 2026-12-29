@@ -397,7 +397,7 @@ describe("sidebar render isolation", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    await expect.element(screen.getByText("Thread 4").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
     const rowRenders = () => vi.mocked(SortableThreadRow).mock.calls.length;
 
     using _timers = fakeTimers();
@@ -535,7 +535,7 @@ describe("sidebar render isolation", () => {
         </div>
       </SidebarProvider>,
     );
-    await expect.element(screen.getByText("Thread 3").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
 
     const requestedMenuProjectCwds = () =>
       new Set(
@@ -1818,6 +1818,45 @@ it("lists what needs the user, finished work to check, work in progress, then to
   open("grouped-idle");
   await screen.rerender(sidebar());
   await expect.poll(section).toBe("active");
+});
+
+it("lists drafts as plain lines above the topics and unfolds a long topic", async () => {
+  await using _viewport = await useDesktopViewport();
+  using stack = new DisposableStack();
+  const drafts = useComposerDraftStore.getState();
+  stack.defer(() => useComposerDraftStore.setState(drafts, true));
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  const shop = project("shop");
+  vi.mocked(useProjects).mockReturnValue([shop]);
+  vi.mocked(useQuietThreadShells).mockReturnValue(
+    Array.from({ length: 7 }, (_, index) => ({
+      ...threadShell(shop.id, index),
+      latestUserMessageAt: `2026-01-0${index + 1}T00:00:00.000Z`,
+    })),
+  );
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  const draftId = DraftId.make("markdown-draft");
+  drafts.setProjectDraftThreadId(scopeProjectRef(shop.environmentId, shop.id), draftId, {
+    threadId: ThreadId.make("markdown-draft-thread"),
+  });
+  drafts.setPrompt(draftId, "## Where to **start**");
+
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  await expect.element(screen.getByText("Where to start", { exact: true })).toBeInTheDocument();
+  const text = screen.container.textContent;
+  expect(text.indexOf("Drafts")).toBeLessThan(text.indexOf("Topics"));
+  const rows = () => screen.container.querySelectorAll("[data-thread-item]").length;
+  expect(rows()).toBe(2);
+  await screen.getByRole("button", { name: "Show 5 more" }).click();
+  await expect.poll(rows).toBe(7);
+  await screen.getByRole("button", { name: "Show less" }).click();
+  await expect.poll(rows).toBe(2);
 });
 
 describe("sidebar thread group collapse", () => {

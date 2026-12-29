@@ -43,6 +43,8 @@ export function useActiveRowReveal(
   reveal: SidebarRouteReveal,
   routeKey: string | null,
   inPlace = false,
+  /** Leaves a list that just opened at its top, where what needs the user is. */
+  keepTopOnMount = false,
 ) {
   const mountRevealOwed = useRef(true);
   pendingSidebarRouteReveal(reveal, routeKey, inPlace);
@@ -53,7 +55,7 @@ export function useActiveRowReveal(
     const revealInPlace = reveal.pendingKey === rowKey && reveal.pendingInPlace === true;
     // A row under the pointer was just clicked, so it is in view. Both cases skip the scroll,
     // so settle them before measuring: this runs mid-commit, where a measure forces layout.
-    if (revealInPlace || row.matches(":hover")) {
+    if (revealInPlace || (mountRevealOwed.current && keepTopOnMount) || row.matches(":hover")) {
       completeSidebarRouteReveal(reveal);
       mountRevealOwed.current = false;
       return undefined;

@@ -1,4 +1,5 @@
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -38,6 +39,26 @@ export function sortNewestResultFirst(threads: readonly SidebarThreadSummary[]) 
 
 export function isOpenThread(thread: SidebarThreadSummary, now: string): boolean {
   return thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now });
+}
+
+const RECENT_TOPIC_THREADS = 2;
+
+/**
+ * The threads a long topic folds away: all but the pinned, the most recent and the open one.
+ * Empty when that would hide a single thread, whose row takes no more room than the button.
+ */
+export function foldedTopicThreads(
+  members: readonly SidebarThreadSummary[],
+  openThreadId: string | null,
+): ReadonlySet<SidebarThreadSummary> {
+  const lastActive = (thread: SidebarThreadSummary) =>
+    Date.parse(resolveThreadActivityTimestamp(thread) ?? "") || 0;
+  const folded = members
+    .filter((thread) => thread.pinnedAt == null)
+    .toSorted((left, right) => lastActive(right) - lastActive(left))
+    .slice(RECENT_TOPIC_THREADS)
+    .filter((thread) => thread.id !== openThreadId);
+  return new Set(folded.length > 1 ? folded : []);
 }
 
 const PROJECT_TOPIC_PREFIX = "project:";

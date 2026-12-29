@@ -1014,6 +1014,11 @@ type SidebarThreadRowProps = {
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
+  /** Set on the last row a long topic shows: how many more it folds, or 0 when it shows all. */
+  topicFold?: number | undefined;
+  topicRow?: string | undefined;
+  topicId?: string | undefined;
+  onToggleTopicFold?: ((topicId: string) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
 };
@@ -2489,6 +2494,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
           </div>
         </ThreadHoverCardTrigger>
+        {props.topicFold !== undefined && !sortable?.isDragging ? (
+          <button
+            type="button"
+            data-sidebar-row={`${props.topicRow}:more`}
+            data-sidebar-parent={props.topicRow}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => {
+              if (props.topicId !== undefined) props.onToggleTopicFold?.(props.topicId);
+            }}
+            className="flex h-8 w-full cursor-pointer items-center rounded-md pr-2.5 pl-16.5 text-left text-xs text-secondary-label outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            {props.topicFold > 0 ? gt`Show ${{ count: props.topicFold }} more` : gt`Show less`}
+          </button>
+        ) : null}
       </li>
     );
   }

@@ -203,6 +203,7 @@ import {
   isOpenThread,
   isProjectTopic,
   storedThreadGroup,
+  foldedTopicThreads,
   overviewGroup,
   sortNewestResultFirst,
   type OverviewGroup,
@@ -540,6 +541,49 @@ function selectedListedThreadKeys(listedThreadKeys: readonly string[]): string[]
 }
 
 const NO_DRAGGED_ORDER: readonly string[] = [];
+
+/**
+ * Which threads the long topics fold away, and the row each topic's button goes under. A hook so
+ * that its maps are frozen for the sidebar, as in `useSidebarOutlines`.
+ */
+function useTopicFolds(input: {
+  readonly enabled: boolean;
+  readonly outlines: ReadonlyMap<string, Parameters<typeof SidebarThreadGroup>[0]["outline"]>;
+  readonly threadKeys: readonly string[];
+  readonly routeKey: string | null;
+}) {
+  const [unfoldedTopicIds, setUnfoldedTopicIds] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleTopicFold = (groupId: string) =>
+    setUnfoldedTopicIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(groupId)) next.add(groupId);
+      return next;
+    });
+  const topicFolds = new Map<string, { count: number; lastShownKey: string | null }>();
+  const foldedThreadKeys = new Set<string>();
+  for (const outline of input.enabled ? input.outlines.values() : []) {
+    const { collapsed, group, members, section } = outline;
+    if (collapsed || (section !== "pinned" && section !== "active")) continue;
+    const folded = foldedTopicThreads(
+      members,
+      members.find((member) => threadShellKey(member) === input.routeKey)?.id ?? null,
+    );
+    if (folded.size === 0) continue;
+    const unfolded = unfoldedTopicIds.has(group.id);
+    const lastShown = members.findLast((member) => unfolded || !folded.has(member));
+    if (!unfolded) for (const member of folded) foldedThreadKeys.add(threadShellKey(member));
+    topicFolds.set(outline.id, {
+      count: unfolded ? 0 : folded.size,
+      lastShownKey: lastShown ? threadShellKey(lastShown) : null,
+    });
+  }
+  return {
+    topicFolds,
+    foldedThreadKeys,
+    toggleTopicFold,
+    orderedThreadKeys: input.threadKeys.filter((key) => !foldedThreadKeys.has(key)),
+  };
+}
 function resolveDraggedSettledOrder(
   drag: { readonly activeKey: string; readonly occurredAt: string },
   threadByKey: ReadonlyMap<string, EnvironmentThreadShell>,
@@ -1428,7 +1472,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     clearSelection();
     setPersistedProjectScopeKeys(widenedProjectScopeKeys);
   }, [clearSelection, widenedProjectScopeKeys, setPersistedProjectScopeKeys]);
-  const revealActiveRow = useActiveRowReveal(routeReveal, routeRevealKey, routeKeyInPlace);
   const [departingThreadKey, setDepartingThreadKey] = useState<string | null>(null);
   if (departingThreadKey !== null && departingThreadKey !== routeThreadKey) {
     setDepartingThreadKey(null);
@@ -1612,24 +1655,43 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
 
   const setThreadGroups = useSetThreadGroups();
-  const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
-    useSidebarOutlines({
-      sections: [
-        ["pinned", pinnedThreads],
-        ["active", projectFolders === null ? activeThreads : []],
-        ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
-        ["settled", settledShelfExpanded ? renderedSettledThreads : []],
-      ],
-      routeKey: routeRowThreadKey,
-      threadKeys: allOrderedThreadKeys,
-      settledThreads,
-      loadedThreads: threads,
-    });
+  const revealActiveRow = useActiveRowReveal(
+    routeReveal,
+    routeRevealKey,
+    routeKeyInPlace,
+    overview["needs-you"].length > 0,
+  );
+  const {
+    outlines,
+    groupOutlines,
+    groupOutlinesByGroup,
+    toggleGroup,
+    orderedThreadKeys: unfoldedThreadKeys,
+  } = useSidebarOutlines({
+    sections: [
+      ["pinned", pinnedThreads],
+      ["active", projectFolders === null ? activeThreads : []],
+      ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
+      ["settled", settledShelfExpanded ? renderedSettledThreads : []],
+    ],
+    routeKey: routeRowThreadKey,
+    threadKeys: allOrderedThreadKeys,
+    settledThreads,
+    loadedThreads: threads,
+  });
+  // A long topic lists its pinned and latest threads until the user asks for the rest.
+  const { topicFolds, foldedThreadKeys, toggleTopicFold, orderedThreadKeys } = useTopicFolds({
+    enabled: overviewEnabled,
+    outlines: groupOutlines,
+    threadKeys: unfoldedThreadKeys,
+    routeKey: routeRowThreadKey,
+  });
   // An archived, deleted or filtered row takes its editor along without a blur. End the rename, or
   // the editor would take focus when the row returns.
   if (renamingThreadKey !== null && !orderedThreadKeys.includes(renamingThreadKey)) {
     setRenamingThreadRef(null);
   }
+  const toggleTopicFoldStable = useStableCallback(toggleTopicFold);
   const pinnedByGroup = pinnedThreadsByGroup(topicThreads);
   const groupPinTargets = (outline: Parameters<typeof SidebarThreadGroup>[0]["outline"]) =>
     threadGroupPinTargets(
@@ -1778,7 +1840,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
-  const orderedRowKeys = [...draftIdByRowKey.keys(), ...orderedThreadKeys];
+  // Drafts list above the threads, or in the overview between the current threads and the topics.
+  const threadsAboveDrafts = overviewEnabled ? workingThreads.length : 0;
+  const orderedRowKeys = [
+    ...orderedThreadKeys.slice(0, threadsAboveDrafts),
+    ...draftIdByRowKey.keys(),
+    ...orderedThreadKeys.slice(threadsAboveDrafts),
+  ];
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
@@ -2663,7 +2731,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             section,
             group,
             // A collapsed group keeps the open thread's row, so the user can see where they are.
-            ...(outline.collapsed && key !== routeRowThreadKey ? { hidden: true } : {}),
+            ...((outline.collapsed && key !== routeRowThreadKey) || foldedThreadKeys.has(key)
+              ? { hidden: true }
+              : {}),
           },
         ];
       });
@@ -4217,6 +4287,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
+                      const fold = outline ? topicFolds.get(outline.id) : undefined;
                       const rowVariant =
                         section === "working" || (overviewEnabled && outline && isCard)
                           ? "overview"
@@ -4255,6 +4326,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           activeGroup={outline?.active}
                           layout={rowLayout}
+                          topicFold={fold?.lastShownKey === threadKey ? fold.count : undefined}
+                          topicRow={outline?.id}
+                          topicId={outline?.group.id}
+                          onToggleTopicFold={toggleTopicFoldStable}
                           section={section}
                           navigationParent={
                             outline?.id ??
@@ -4348,7 +4423,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         ? [{ label, count: threads.length, firstKey: threadShellKey(threads[0]) }]
                         : [],
                     );
-                    const items: ReactNode[] = [
+                    const draftBlock = (
                       <SidebarDraftBlock
                         key="draft-sessions"
                         draftIds={draftIds}
@@ -4359,12 +4434,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         projectIconFallbacksByKey={projectIconFallbacksByKey}
                         projectDisplayNameByKey={projectDisplayNameByKey}
                         routeDraftId={routeDraftIdForRows}
-                        layout={rowLayout}
+                        layout={overviewEnabled ? null : rowLayout}
                         onNavigateToDraft={navigateToDraft}
                         onDraftContextMenu={handleDraftContextMenu}
                         onFileDropDraft={handleFileDrop}
-                      />,
-                    ];
+                      />
+                    );
+                    // The overview lists drafts above the topics, or alone when there is no thread.
+                    const items: ReactNode[] =
+                      overviewEnabled && sidebarListItems.length > 0 ? [] : [draftBlock];
                     for (const item of sidebarListItems) {
                       if (item.kind === "group") {
                         const outline = groupOutlines.get(item.key);
@@ -4541,8 +4619,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       }
                       switch (item.marker) {
                         case "pinned-header":
+                          if (overviewEnabled) items.push(draftBlock);
                           if (
-                            workingThreads.length > 0 &&
+                            (workingThreads.length > 0 ||
+                              (overviewEnabled && draftIds.length > 0)) &&
                             pinnedThreads.length + activeThreads.length > 0
                           )
                             items.push(
