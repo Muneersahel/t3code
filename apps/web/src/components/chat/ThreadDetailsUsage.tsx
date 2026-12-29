@@ -2,18 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type {
-  ServerProviderUsageWindow,
-  UsageLimitSourceSnapshots,
-} from "@t3tools/contracts/providerUsageLimits";
+import type { UsageLimitSourceSnapshots } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   type LimitPace,
   type LimitPoolMember,
-  type LimitPoolWindow,
-  paceOf,
-  paceRemainingPercent,
-  remainingPercent,
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
@@ -48,10 +41,12 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
-  nextPoolReset,
+  limitReading,
+  type LimitReading,
   poolSources,
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
+  type UsageTone,
 } from "./ThreadDetailsUsage.logic";
 
 const LegacyCollapsedLimitGroups = Schema.Array(Schema.String);
@@ -74,16 +69,8 @@ export interface ThreadDetailsUsageInput {
   readonly contextWindow: ContextWindowSnapshot | null;
 }
 
-export type UsageTone = "error" | "warning" | null;
-
-function limitTone(left: number, ahead: boolean): UsageTone {
-  if (left <= 10) return "error";
-  if (left <= 20 || ahead) return "warning";
-  return null;
-}
-
-function openUsageLimits() {
-  saveUsagePagePreferences({ metric: "limits" });
+export function openUsageLimits() {
+  saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
 }
 
 export function ThreadDetailsUsage({
@@ -168,7 +155,7 @@ export function ThreadDetailsUsage({
     >
       <div
         ref={limitsRef}
-        className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 gap-y-1 text-xs"
+        className="grid grid-cols-[minmax(3.75rem,auto)_minmax(2rem,1fr)_minmax(4.5rem,auto)] gap-x-3 gap-y-1 text-xs"
       >
         {limits?.needsUsageAccess && providerInstanceId !== null ? (
           <UsageAccessRow
@@ -271,7 +258,7 @@ export function ThreadDetailsUsage({
                 </span>
               </CollapsibleTrigger>
               <CollapsiblePanel>
-                <div className="mx-px flex flex-wrap gap-x-3 gap-y-1 px-2.5 pt-0.5">
+                <div className="grid grid-cols-[minmax(3.75rem,auto)_minmax(2rem,1fr)_minmax(4.5rem,auto)] gap-x-3 pt-0.5">
                   {limits.flatMap(({ key, reading }) => {
                     const { weeklyMembers } = reading;
                     const props = { anchor: limitsRef, now, showUsed, accountLabel };
@@ -391,7 +378,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
       showHeading={false}
       data-thread-details-compact-rows
     >
-      <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
+      <div className="grid grid-cols-[minmax(3.75rem,auto)_minmax(2rem,1fr)_minmax(4.5rem,auto)] gap-x-3 text-xs">
         <UsageRow
           label={gt({ context: "context window row label" })`Context`}
           fill={used}
@@ -442,34 +429,6 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
   );
 }
 
-function limitReading(
-  window: ServerProviderUsageWindow | LimitPoolWindow,
-  now: number,
-  showUsed: boolean,
-) {
-  const pool = "members" in window ? window : null;
-  const weeklyMembers =
-    pool?.kind === "weekly" && pool.columns.length > 1
-      ? pool.columns.filter((column) => column.window !== null)
-      : null;
-  let left = pool ? pool.remainingPercent : remainingPercent(window);
-  if (weeklyMembers) {
-    // The Usage page weights some plans by capacity. Here each reporting account counts once.
-    const used = weeklyMembers.reduce((sum, member) => sum + member.window.usedPercent, 0);
-    left = Math.round(100 - used / weeklyMembers.length);
-  }
-  const displayed = usageLimitDisplayPercent(left, showUsed);
-  const pace = pool ? pool.pace : paceOf(window, now);
-  const timeLeft = pool ? pool.paceRemainingPercent : paceRemainingPercent(window, now);
-  const next = pool && nextPoolReset(pool, now);
-  // A pooled limit can be ahead on average but refill before it runs out.
-  const untilReset = pool ? next && paceRemainingPercent(next.member.window, now) : timeLeft;
-  const ahead =
-    pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
-  const tone = limitTone(left, ahead);
-  return { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone };
-}
-
 function limitValueColor(tone: UsageTone) {
   return tone === "error"
     ? "text-error-foreground"
@@ -487,7 +446,7 @@ function LimitRow({
   showUsed,
 }: {
   readonly anchor: RefObject<HTMLDivElement | null>;
-  readonly reading: ReturnType<typeof limitReading>;
+  readonly reading: LimitReading;
   readonly member?: LimitPoolMember;
   readonly now: number;
   readonly accountLabel: string | undefined;
@@ -536,7 +495,6 @@ function LimitRow({
       ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
       : gt`${{ label: window.label }}: ${{ left }}% left`;
   const ariaValue = showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`;
-  const wide = member !== undefined || window.label.length > 9 || window.label.includes("·");
   return (
     <Tooltip>
       <TooltipTrigger
@@ -550,46 +508,22 @@ function LimitRow({
               ...timing,
               ...(account ? [account] : []),
             ].join(". ")}
-            className={cn(
-              "relative isolate flex min-h-8 min-w-[min(7rem,100%)] grow items-center justify-between gap-1 rounded-md px-2 py-1 text-foreground/80 outline-none hover:text-foreground hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]",
-              wide ? "basis-full" : "basis-[45%]",
-            )}
+            className="col-span-3 grid min-h-6 grid-cols-subgrid items-center rounded-lg px-2.5 text-foreground/80 outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
           />
         }
       >
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit] bg-foreground/[0.035] dark:bg-foreground/[0.055]"
-        >
-          <span
-            className={cn(
-              "absolute inset-y-0 start-0",
-              tone === "error"
-                ? "bg-error/15"
-                : tone === "warning"
-                  ? "bg-warning/15"
-                  : "bg-foreground/10",
-            )}
-            style={{ width: `${displayed}%` }}
-          />
-          {tick !== null ? (
-            <span
-              className="absolute inset-y-0 w-px border-y-5 border-foreground/50"
-              style={{ insetInlineStart: `clamp(3px, ${tick}%, calc(100% - 4px))` }}
-            />
-          ) : null}
-        </span>
-        <span className="flex min-w-0 items-center gap-1.5 wrap-anywhere">
-          {window.label}
+        <span className="flex max-w-36 min-w-0 items-center gap-1.5 text-muted-foreground">
+          <span className="truncate">{window.label}</span>
           {chip ? (
             <AccountChip email={chip} />
           ) : name ? (
             <span className="truncate text-muted-foreground">{name}</span>
           ) : null}
         </span>
+        <UsageBar fill={displayed} tone={tone} tick={tick} />
         <span
           className={cn(
-            "inline-flex shrink-0 items-center gap-0.5 font-medium tabular-nums",
+            "inline-flex items-center justify-end gap-0.5 font-medium tabular-nums",
             limitValueColor(tone),
             tone && "light:brightness-85",
           )}
@@ -608,6 +542,41 @@ function LimitRow({
         </div>
       </TooltipPopup>
     </Tooltip>
+  );
+}
+
+function UsageBar({
+  fill,
+  tone,
+  tick = null,
+  muted = false,
+}: Pick<Parameters<typeof UsageRow>[0], "tone" | "tick" | "muted"> & { readonly fill: number }) {
+  return (
+    <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
+      {fill > 0 ? (
+        <span
+          className={cn(
+            "absolute inset-y-0 left-0 rounded-full",
+            "forced-colors:bg-[Highlight]",
+            tone === "error"
+              ? "bg-error"
+              : tone === "warning"
+                ? "bg-warning"
+                : muted
+                  ? "bg-muted-foreground"
+                  : "bg-foreground/80",
+          )}
+          style={{ width: `max(${fill}%, 6px)` }}
+        />
+      ) : null}
+      {tick !== null ? (
+        <span
+          aria-hidden
+          className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
+          style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
+        />
+      ) : null}
+    </span>
   );
 }
 
@@ -664,33 +633,7 @@ export function UsageRow({
         <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
           {label}
         </span>
-        {fill !== null ? (
-          <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
-            {fill > 0 ? (
-              <span
-                className={cn(
-                  "absolute inset-y-0 left-0 rounded-full",
-                  "forced-colors:bg-[Highlight]",
-                  tone === "error"
-                    ? "bg-error"
-                    : tone === "warning"
-                      ? "bg-warning"
-                      : muted
-                        ? "bg-muted-foreground"
-                        : "bg-foreground/80",
-                )}
-                style={{ width: `max(${fill}%, 6px)` }}
-              />
-            ) : null}
-            {tick !== null ? (
-              <span
-                aria-hidden
-                className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
-                style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
-              />
-            ) : null}
-          </span>
-        ) : null}
+        {fill !== null ? <UsageBar fill={fill} tone={tone} tick={tick} muted={muted} /> : null}
         <span
           className={cn(
             // Text-only rows span the bar column so they never widen the shared value column.

@@ -7,7 +7,7 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import { lowLimits, poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -123,4 +123,32 @@ describe("resolveThreadDetailsLimits", () => {
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
   });
+});
+
+it("lists the nearly used up limits of enabled accounts, least left first", () => {
+  const { windows } = limitsAt(79);
+  const window = (id: string, usedPercent: number) => ({ ...windows[0]!, id, usedPercent });
+  const account = (usage: ServerProviderUsageLimits, enabled = true) => ({
+    ...claudeInstance(usage),
+    enabled,
+  });
+  const environment = (provider: ServerProvider) => ({ providers: [provider], sources: [] });
+  const low = lowLimits(
+    [
+      environment(
+        account({
+          checkedAt,
+          windows: [window("safe", 79), window("low", 80), window("gone", 100)],
+        }),
+      ),
+      environment(account(limitsAt(99), false)),
+      environment(account(unsupported)),
+    ],
+    now,
+    false,
+  );
+  expect(low.map(({ reading }) => [reading.window.id, reading.left])).toEqual([
+    ["gone", 0],
+    ["low", 20],
+  ]);
 });
