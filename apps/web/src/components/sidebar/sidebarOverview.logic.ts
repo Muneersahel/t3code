@@ -35,7 +35,7 @@ export function isOpenThread(thread: SidebarThreadSummary, now: string): boolean
   return thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now });
 }
 
-const RECENT_TOPIC_THREADS = 2;
+const RECENT_TOPIC_THREADS = 4;
 
 /**
  * The threads a long topic folds away: all but the pinned, the most recent and the open one.

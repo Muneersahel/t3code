@@ -1869,11 +1869,11 @@ it("lists drafts as plain lines above the topics and unfolds a long topic", asyn
   const text = screen.container.textContent;
   expect(text.indexOf("Drafts")).toBeLessThan(text.indexOf("Topics"));
   const rows = () => screen.container.querySelectorAll("[data-thread-item]").length;
-  expect(rows()).toBe(2);
-  await screen.getByRole("button", { name: "Show 5 more" }).click();
+  expect(rows()).toBe(4);
+  await screen.getByRole("button", { name: "Show 3 more" }).click();
   await expect.poll(rows).toBe(7);
   await screen.getByRole("button", { name: "Show less" }).click();
-  await expect.poll(rows).toBe(2);
+  await expect.poll(rows).toBe(4);
 });
 
 describe("sidebar thread group collapse", () => {

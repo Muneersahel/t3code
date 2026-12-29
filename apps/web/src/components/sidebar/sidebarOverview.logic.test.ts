@@ -88,7 +88,7 @@ it("folds a long topic to its pinned, latest and open threads", () => {
   const members = [
     thread("oldest", 1),
     thread("pinned", 1, "2026-01-02T00:00:00.000Z"),
-    ...[2, 3, 4, 5].map((day) => thread(`day-${day}`, day)),
+    ...[2, 3, 4, 5, 6, 7].map((day) => thread(`day-${day}`, day)),
   ];
   const ids = (openId: string | null) =>
     [...foldedTopicThreads(members, openId)].map(({ id }) => id).toSorted();
@@ -96,5 +96,5 @@ it("folds a long topic to its pinned, latest and open threads", () => {
   expect(ids(null)).toEqual(["day-2", "day-3", "oldest"]);
   expect(ids("oldest")).toEqual(["day-2", "day-3"]);
   // Two rows would fold, one of them open: the button would save nothing.
-  expect(foldedTopicThreads(members.slice(0, 5), "oldest").size).toBe(0);
+  expect(foldedTopicThreads(members.slice(0, 7), "oldest").size).toBe(0);
 });
