@@ -1,5 +1,8 @@
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell, ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -11,6 +14,26 @@ const NEEDS_YOU = new Set(["approval", "input", "action", "request", "failed", "
 
 export function threadNeedsYou(thread: SidebarThreadSummary): boolean {
   return NEEDS_YOU.has(resolveThreadListRowStatus(thread));
+}
+
+export type OverviewGroup = "needs-you" | "ready" | "in-progress";
+
+/** Where a thread lists above the topics. Null when nothing about it is current. */
+export function overviewGroup(
+  thread: SidebarThreadSummary,
+  working: boolean,
+  /** The open thread, which was ready to check before the user opened it. */
+  held: boolean,
+): OverviewGroup | null {
+  if (threadNeedsYou(thread)) return "needs-you";
+  if (working) return "in-progress";
+  return held || hasUnseenCompletion(thread) ? "ready" : null;
+}
+
+export function sortNewestResultFirst(threads: readonly SidebarThreadSummary[]) {
+  const endedAt = (thread: SidebarThreadSummary) =>
+    Date.parse(thread.latestRun?.completedAt ?? "") || 0;
+  return threads.toSorted((left, right) => endedAt(right) - endedAt(left));
 }
 
 export function isOpenThread(thread: SidebarThreadSummary, now: string): boolean {

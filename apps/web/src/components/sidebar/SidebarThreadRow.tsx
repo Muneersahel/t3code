@@ -920,6 +920,14 @@ function OverviewStatus(props: Parameters<typeof ThreadTopStatusLabel>[0]) {
     return (
       <span className={cn("text-xs font-medium", topStatus.className)}>{topStatus.label}</span>
     );
+  if (status === "ready")
+    return (
+      <span className="inline-flex items-center gap-1 text-xs">
+        <TopStatusIcon icon={topStatus.icon} className={topStatus.className} />
+        <span className="sr-only">{topStatus.label}</span>
+        <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+      </span>
+    );
   const startedAt =
     status === "waiting"
       ? (thread.latestRun?.completedAt ?? null)
@@ -938,7 +946,7 @@ type SidebarThreadRowProps = {
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
-  // "overview" is a thread in progress: who works on it, what it does, and its helpers.
+  // "overview" leads with the agent: a thread in progress with its helpers, or one under a topic.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline" | "overview";
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
@@ -1184,8 +1192,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.wokeAt,
     gt,
   );
+  // The card of a thread under its topic: nothing is running, so it steps back like other rows.
+  const inTopic = variant === "overview" && props.section !== "working";
   const shouldRecede =
-    variant !== "overview" &&
+    (variant !== "overview" || inTopic) &&
     shouldRecedeThreadListRow({
       status,
       isUnread,
@@ -2283,10 +2293,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 snoozeMenuOpen && "absolute right-0 opacity-0",
               ),
           "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
+          variant === "overview" &&
+            hasStatusSlotControls &&
+            "static group-any-hover/sidebar-row:static group-has-[:focus-visible]/sidebar-status-slot:static",
         )}
       >
-        {variant === "overview" && topStatus !== null ? (
-          <OverviewStatus topStatus={topStatus} status={status} thread={thread} />
+        {variant === "overview" ? (
+          topStatus !== null ? (
+            <OverviewStatus topStatus={topStatus} status={status} thread={thread} />
+          ) : (
+            <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+          )
         ) : statusInSlot && statusNode !== null ? (
           statusNode
         ) : timeInStatusSlot ? (
@@ -2300,6 +2317,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             // the status label after the pointer leaves. Use focus-visible instead.
             "pointer-events-none absolute inset-y-0 right-0 flex items-stretch opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:static has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100",
             snoozeMenuOpen && "pointer-events-auto static opacity-100",
+            // Over the title, not beside it: a narrower title would wrap and make the card taller.
+            variant === "overview" &&
+              cn(
+                "absolute rounded-md pl-2 group-any-hover/sidebar-row:absolute has-[:focus-visible]:absolute",
+                props.isActive ? "bg-sidebar-row-active" : "bg-sidebar-row-hover",
+              ),
           )}
         >
           {hasUnsentDraft ? (
@@ -2367,7 +2390,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         data-sidebar-section={props.section}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
-        className={cn("list-none", sortable?.isDragging && "relative z-20")}
+        className={cn(
+          "list-none",
+          sortable?.isDragging && "relative z-20",
+          props.followsGroupDrag && "z-20 bg-sidebar",
+        )}
       >
         <ThreadHoverCardTrigger
           card={detailsTooltip}
@@ -2378,11 +2405,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               role="button"
               tabIndex={0}
               data-sidebar-row={threadKey}
+              data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
               data-testid="sidebar-row-overview"
               aria-busy={isRegeneratingTitle || undefined}
-              className={cn(rowSurfaceClassName, "flex gap-2.5 px-2.5 py-2")}
+              className={cn(
+                rowSurfaceClassName,
+                "flex gap-2.5 px-2.5 py-2",
+                // Lines the agent up with the topic's icon, past its chevron.
+                inTopic && "pl-6.5",
+              )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
               onPointerLeave={intentPrefetch.onPointerLeave}
@@ -2402,7 +2435,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 acpRegistryAgentId={providerEntry.acpRegistryAgentId}
                 acpRegistryIconUrl={providerEntry.acpRegistryIconUrl}
                 showBadge={false}
-                iconClassName="size-4"
+                iconClassName={cn("size-4", shouldRecede && "opacity-60")}
               />
             ) : null}
             {needsYou && topStatus !== null ? (
@@ -2421,30 +2454,33 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {statusSlot}
               {props.sweepAction !== null ? dragDestination : null}
             </div>
-            {props.preview ? null : (
+            {props.preview || inTopic ? null : (
               <OverviewActivity
                 thread={thread}
                 status={status}
+                live={leaseLiveStatus}
                 attentionClassName={needsYou ? topStatus?.className : undefined}
               />
             )}
             <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-secondary-label">
               <span className="min-w-0 truncate">{modelLabel}</span>
               {prBadge}
-              <span className="ml-auto flex min-w-0 items-center gap-1.5">
-                {props.project ? (
-                  <ProjectFavicon
-                    project={props.project}
-                    fallbackProjects={projectIconFallbacks}
-                    className="size-3 shrink-0"
-                  />
-                ) : null}
-                <span className="truncate" dir="auto">
-                  {thread.group?.name ?? props.projectDisplayName}
+              {inTopic ? null : (
+                <span className="ml-auto flex min-w-0 items-center gap-1.5">
+                  {props.project ? (
+                    <ProjectFavicon
+                      project={props.project}
+                      fallbackProjects={projectIconFallbacks}
+                      className="size-3 shrink-0"
+                    />
+                  ) : null}
+                  <span className="truncate" dir="auto">
+                    {thread.group?.name ?? props.projectDisplayName}
+                  </span>
                 </span>
-              </span>
+              )}
             </div>
-            {props.preview ? null : (
+            {props.preview || inTopic ? null : (
               <OverviewHelpers
                 thread={thread}
                 providerEntryByInstanceId={props.providerEntryByInstanceId}

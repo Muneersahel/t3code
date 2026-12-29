@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -12,7 +13,12 @@ import { useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
-import { useDescendantSubagentShells, useThreadShell } from "../../state/entities";
+import {
+  useAssistantMessageText,
+  useDescendantSubagentShells,
+  useQuietThreadVisibleTurnItemsValue,
+  useThreadStructureValue,
+} from "../../state/entities";
 import type { SidebarThreadSummary } from "../../types";
 import { AgentElapsed } from "../chat/AgentElapsed";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -24,43 +30,70 @@ import type { SidebarProviderEntry } from "./SidebarThreadRow";
 const PREVIEW_SOURCE_LENGTH = 400;
 const VISIBLE_HELPERS = 4;
 
-/** What the thread is doing: what it waits for, else the agent's latest message. */
+/** The first paragraph as plain text, past any heading above it. */
+function previewText(markdown: string): string {
+  const source = markdown.slice(0, PREVIEW_SOURCE_LENGTH);
+  const paragraph = source
+    .split(/\n\s*\n/)
+    .find((block) => block.trim() !== "" && !block.trimStart().startsWith("#"));
+  return markdownPlainText(paragraph ?? source);
+}
+
+type PendingSource = Parameters<typeof derivePendingThreadRequests>[0];
+
+const selectLatestMessageId = (
+  rows: ReadonlyArray<{ readonly item: { readonly type: string; readonly id: string } }>,
+) => rows.findLast(({ item }) => item.type === "assistant_message")?.item.id;
+
+/** The question or approval the agent waits on, in its own words. */
+const selectPendingRequest = (structure: PendingSource | null) => {
+  if (structure === null) return null;
+  const { approvals, userInputs } = derivePendingThreadRequests(structure);
+  return userInputs[0]?.questions[0]?.question ?? approvals[0]?.detail ?? null;
+};
+
+/** What the thread asks, waits for or finished with. A running thread shows none, to stay short. */
 export function OverviewActivity(props: {
   thread: SidebarThreadSummary;
   status: ThreadListStatus;
+  /** The row is on screen, so it may hold the thread's live content. */
+  live: boolean;
   /** The status color, for a thread that needs the user. */
   attentionClassName: string | undefined;
 }) {
   const gt = useGT();
   const { thread, status } = props;
   const ref = scopeThreadRef(thread.environmentId, thread.id);
-  const message = useThreadShell(ref)?.source.latestVisibleMessage;
+  const showsContent = status === "ready" || props.attentionClassName !== undefined;
+  const liveRef = props.live && showsContent ? ref : null;
+  const messageId = useQuietThreadVisibleTurnItemsValue(liveRef, selectLatestMessageId);
+  const message = useAssistantMessageText(liveRef, messageId);
+  const request = useThreadStructureValue(liveRef, selectPendingRequest);
   const helpers = currentHelpers(thread.id, useDescendantSubagentShells(ref));
   const awaited = (thread.pendingBackgroundTasks ?? []).find(
     (task) => task.kind !== "subagent" && task.description,
   )?.description;
-  const said =
-    message?.role === "assistant"
-      ? markdownPlainText(message.text.slice(0, PREVIEW_SOURCE_LENGTH))
-      : "";
+  const said = previewText(message ?? "");
   const running = helpers.active.length;
   const total = running + helpers.finished.length;
   const text =
-    status === "approval"
-      ? gt`Waiting for your approval`
-      : status === "waiting" && running > 0
-        ? running < total
-          ? gt`Waiting for ${{ running }} of ${{ total }} helpers`
-          : gt`${plural(
-              { running },
-              {
-                one: part`Waiting for ${{ running }} helper`,
-                other: part`Waiting for ${{ running }} helpers`,
-              },
-            )}`
-        : status === "waiting" && awaited
-          ? gt`Waiting for ${{ awaited }}`
-          : said || (status === "input" ? gt`Asked you a question` : "");
+    props.attentionClassName !== undefined && request
+      ? previewText(request)
+      : status === "approval"
+        ? gt`Waiting for your approval`
+        : status === "waiting" && running > 0
+          ? running < total
+            ? gt`Waiting for ${{ running }} of ${{ total }} helpers`
+            : gt`${plural(
+                { running },
+                {
+                  one: part`Waiting for ${{ running }} helper`,
+                  other: part`Waiting for ${{ running }} helpers`,
+                },
+              )}`
+          : status === "waiting" && awaited
+            ? gt`Waiting for ${{ awaited }}`
+            : said || (status === "input" ? gt`Asked you a question` : "");
   if (!text) return null;
   return (
     <div

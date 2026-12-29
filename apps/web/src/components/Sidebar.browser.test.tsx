@@ -986,9 +986,11 @@ describe("sidebar rename", () => {
     await screen.rerender(show(running, other));
     await userEvent.keyboard("er");
     await expect.element(title).toHaveValue("Newer");
-    expect(row(idle)!.dataset.testid).not.toBe("sidebar-row-overview");
+    expect(row(idle)!.closest("li")!.dataset.sidebarSection).toBe("active");
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(row(idle)!.dataset.testid).toBe("sidebar-row-overview"));
+    await vi.waitFor(() =>
+      expect(row(idle)!.closest("li")!.dataset.sidebarSection).toBe("working"),
+    );
 
     await rename(other);
     await screen.rerender(show(running, { ...other, archivedAt: "2026-01-02T00:00:00.000Z" }));
@@ -1700,7 +1702,7 @@ describe("sidebar thread card layout", () => {
   });
 });
 
-it("lists what needs the user, then work in progress with its helpers, then topics by project", async () => {
+it("lists what needs the user, finished work to check, work in progress, then topics by project", async () => {
   await using _viewport = await useDesktopViewport();
   using stack = new DisposableStack();
   const previousSettings = getClientSettings();
@@ -1735,6 +1737,16 @@ it("lists what needs the user, then work in progress with its helpers, then topi
     });
   // "Shop" has the project's name, so the project's ungrouped thread lists in it.
   const group = { id: "shop-group", name: "Shop" };
+  const finished = thread("finished", {
+    group,
+    runtime: null,
+    lastVisitedAt: "2026-06-20T00:00:00.000Z",
+    latestRun: {
+      ...running("c").latestRun,
+      status: "completed",
+      completedAt: "2026-06-20T00:05:00.000Z",
+    },
+  });
   const helper = {
     ...thread("helper", { title: "Release review" }).source,
     lineage: {
@@ -1751,6 +1763,7 @@ it("lists what needs the user, then work in progress with its helpers, then topi
     thread("loose-idle"),
     thread("grouped-working", { group, pinnedAt: "2026-01-02T00:00:00.000Z", ...running("a") }),
     thread("asks", { group, ...running("b"), hasPendingUserInput: true }),
+    finished,
   ]);
   vi.mocked(useDescendantSubagentShells).mockImplementation((ref) =>
     ref?.threadId === "grouped-working" ? [helper] : [],
@@ -1758,17 +1771,20 @@ it("lists what needs the user, then work in progress with its helpers, then topi
   stack.defer(() => vi.mocked(useDescendantSubagentShells).mockRestore());
   vi.mocked(useThreadRouteTarget).mockReturnValue(null);
 
-  await using screen = await render(
+  const sidebar = () => (
     <SidebarProvider>
       <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-    </SidebarProvider>,
+    </SidebarProvider>
   );
+  await using screen = await render(sidebar());
 
   await expect.element(screen.getByText("Release review")).toBeInTheDocument();
   const text = screen.container.textContent;
   const expected = [
     "Needs you",
     "asks",
+    "Ready to check",
+    "finished",
     "In progress",
     "grouped-working",
     "Release review",
@@ -1781,6 +1797,27 @@ it("lists what needs the user, then work in progress with its helpers, then topi
   expect(positions).toEqual(positions.toSorted((a, b) => a - b));
   const headings = [...screen.container.querySelectorAll('[data-sidebar-row^="group:"]')];
   expect(headings.map((heading) => heading.textContent)).toEqual([expect.stringMatching(/Shop2$/)]);
+
+  // Opening the finished thread reads it. It stays put until another thread opens.
+  const open = (id: string) =>
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(shop.environmentId, ThreadId.make(id)),
+    });
+  const section = () =>
+    screen.container.querySelector<HTMLElement>('[data-thread-item="local:finished"]')?.dataset
+      .sidebarSection;
+  open("finished");
+  await screen.rerender(sidebar());
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    thread("grouped-idle", { group }),
+    { ...finished, lastVisitedAt: "2026-06-20T00:06:00.000Z" },
+  ]);
+  await screen.rerender(sidebar());
+  await expect.poll(section).toBe("working");
+  open("grouped-idle");
+  await screen.rerender(sidebar());
+  await expect.poll(section).toBe("active");
 });
 
 describe("sidebar thread group collapse", () => {

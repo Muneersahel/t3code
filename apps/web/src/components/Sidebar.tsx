@@ -203,7 +203,9 @@ import {
   isOpenThread,
   isProjectTopic,
   storedThreadGroup,
-  threadNeedsYou,
+  overviewGroup,
+  sortNewestResultFirst,
+  type OverviewGroup,
   withProjectTopics,
 } from "./sidebar/sidebarOverview.logic";
 import { ProjectFavicon } from "./ProjectFavicon";
@@ -468,6 +470,8 @@ interface SidebarThreadPartitionInput {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly renamingRow: SidebarRenamingRow | null;
+  /** The open thread, while it stays in Ready to check. */
+  readonly heldReadyKey: string | null;
   readonly workingShelfEnabled: boolean;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
@@ -625,6 +629,20 @@ function useSidebarThreads(input: {
       ? settledTail.count
       : THREAD_LIST_SETTLED_INITIAL_COUNT;
 
+  // Opening a thread marks it read. Its row stays put until another thread opens.
+  const [readyKeys, setReadyKeys] = useState<readonly string[]>([]);
+  const [readyRoute, setReadyRoute] = useState<{ route: string | null; held: boolean }>({
+    route: null,
+    held: false,
+  });
+  if (readyRoute.route !== routeRowThreadKey) {
+    setReadyRoute({
+      route: routeRowThreadKey,
+      held: routeRowThreadKey !== null && readyKeys.includes(routeRowThreadKey),
+    });
+  }
+  const heldReadyKey = readyRoute.held ? readyRoute.route : null;
+
   const partition = partitionSidebarThreads({
     threads,
     scopedProjectKeys,
@@ -633,6 +651,7 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     renamingRow,
+    heldReadyKey,
     workingShelfEnabled,
     sortActiveBySend: folderGroups !== null,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
@@ -640,6 +659,8 @@ function useSidebarThreads(input: {
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
+  const nextReadyKeys = partition.overview.ready.map(threadShellKey);
+  if (nextReadyKeys.join() !== readyKeys.join()) setReadyKeys(nextReadyKeys);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -779,6 +800,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     serverConfigs,
     optimisticDrop,
     renamingRow,
+    heldReadyKey,
     workingShelfEnabled,
     sortActiveBySend,
   } = input;
@@ -786,10 +808,15 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   // Availability gates dragging only; sorting stays consistent across clients.
   // Threads in progress list above the rest, whatever their pin or group.
+  const groupOf = (thread: EnvironmentThreadShell) =>
+    overviewGroup(
+      thread,
+      inboxObservation.isWorking(thread),
+      threadShellKey(thread) === heldReadyKey,
+    );
   const liftWorking = workingShelfEnabled
     ? (thread: EnvironmentThreadShell) =>
-        isOpenThread(thread, preciseNow) &&
-        (threadNeedsYou(thread) || inboxObservation.isWorking(thread))
+        isOpenThread(thread, preciseNow) && groupOf(thread) !== null
           ? ({ section: "working", thread } as const)
           : null
     : undefined;
@@ -849,8 +876,14 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             };
           },
   });
-  const inProgress = sortWorkingThreadsBySend(partition.workingThreads);
-  const needsYou = inProgress.filter(threadNeedsYou);
+  const overview: Record<OverviewGroup, EnvironmentThreadShell[]> = {
+    "needs-you": [],
+    ready: [],
+    "in-progress": [],
+  };
+  for (const thread of sortWorkingThreadsBySend(partition.workingThreads))
+    overview[groupOf(thread) ?? "in-progress"].push(thread);
+  overview.ready = sortNewestResultFirst(overview.ready);
   const draggableThreadKeys = resolveSidebarReorderableThreadKeys({
     threads: partition.visibleThreads,
     serverConfigs,
@@ -874,8 +907,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
-    workingThreads: [...needsYou, ...inProgress.filter((thread) => !threadNeedsYou(thread))],
-    needsYouCount: needsYou.length,
+    workingThreads: [...overview["needs-you"], ...overview.ready, ...overview["in-progress"]],
+    overview,
     snoozedThreads: partition.snoozedThreads,
     settledThreads: partition.settledThreads,
     visibleThreads: partition.visibleThreads,
@@ -1542,7 +1575,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleSettledShelf,
     snoozedShelfExpanded,
     toggleSnoozedShelf,
-    needsYouCount,
+    overview,
     projectFolders,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
@@ -4185,7 +4218,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
                       const rowVariant =
-                        section === "working"
+                        section === "working" || (overviewEnabled && outline && isCard)
                           ? "overview"
                           : outline
                             ? overviewEnabled
@@ -4304,7 +4337,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     };
                     const from =
                       isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
-                    const needsYouKeys = workingThreads.slice(0, needsYouCount).map(threadShellKey);
+                    const overviewHeadings = (
+                      [
+                        [gt`Needs you`, overview["needs-you"]],
+                        [gt`Ready to check`, overview.ready],
+                        [gt`In progress`, overview["in-progress"]],
+                      ] as const
+                    ).flatMap(([label, threads]) =>
+                      threads[0]
+                        ? [{ label, count: threads.length, firstKey: threadShellKey(threads[0]) }]
+                        : [],
+                    );
                     const items: ReactNode[] = [
                       <SidebarDraftBlock
                         key="draft-sessions"
@@ -4427,21 +4470,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
                         if (projectFolders !== null && item.section === "active") continue;
-                        if (!item.hidden)
-                          items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
-                        if (
-                          item.section === "working" &&
-                          needsYouCount < workingThreads.length &&
-                          item.key === needsYouKeys.at(-1)
-                        )
+                        const heading = overviewHeadings
+                          .slice(1)
+                          .find(({ firstKey }) => firstKey === item.key);
+                        if (heading && item.section === "working")
                           items.push(
-                            <li key="in-progress-heading" className="mt-3 list-none">
-                              <SidebarOverviewHeading
-                                label={gt`In progress`}
-                                count={workingThreads.length - needsYouCount}
-                              />
+                            <li key={`overview:${heading.label}`} className="mt-3 list-none">
+                              <SidebarOverviewHeading label={heading.label} count={heading.count} />
                             </li>,
                           );
+                        if (!item.hidden)
+                          items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
@@ -4554,8 +4593,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           items.push(
                             <SidebarOverviewHeader
                               key="working-header"
-                              label={needsYouCount > 0 ? gt`Needs you` : gt`In progress`}
-                              count={needsYouCount > 0 ? needsYouCount : workingThreads.length}
+                              label={overviewHeadings[0]?.label ?? ""}
+                              count={overviewHeadings[0]?.count ?? 0}
                             />,
                           );
                           break;
