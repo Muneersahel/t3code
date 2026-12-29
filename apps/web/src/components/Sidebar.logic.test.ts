@@ -591,18 +591,18 @@ describe("Working shelf (beta)", () => {
       section,
     });
     const items: readonly SidebarListItem[] = [
+      marker("working-header"),
+      row("w1", "working"),
       marker("pinned-header"),
       row("p1", "pinned"),
       marker("pinned-divider"),
       row("a1", "active"),
       row("a2", "active"),
-      marker("working-header"),
-      row("w1", "working"),
       marker("settled-header"),
       row("s1", "settled"),
     ];
 
-    it("never drops into the Working shelf, and keeps it out of the inbox order", () => {
+    it("never drops among the threads in progress, and keeps them out of the inbox order", () => {
       expect(resolveSidebarDropTarget(items, "a1", "w1")).toBeNull();
       expect(resolveSidebarDropTarget(items, "p1", "a2")).toMatchObject({
         section: "active",
@@ -610,6 +610,11 @@ describe("Working shelf (beta)", () => {
         activeOrder: ["a1", "a2", "p1"],
       });
       expect(resolveSidebarDropVerb("active", "working")).toBeNull();
+      // The first pinned place has nothing above it, though the list goes on there.
+      expect(resolveSidebarDropTarget(items, "a1", "p1")).toMatchObject({
+        section: "pinned",
+        pinnedOrder: ["a1", "p1"],
+      });
     });
 
     describe("thread groups", () => {

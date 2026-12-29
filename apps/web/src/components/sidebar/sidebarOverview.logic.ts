@@ -1,0 +1,98 @@
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
+import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell, ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
+
+import type { SidebarThreadSummary } from "../../types";
+
+const NEEDS_YOU = new Set(["approval", "input", "action", "request", "failed", "limited"]);
+
+export function threadNeedsYou(thread: SidebarThreadSummary): boolean {
+  return NEEDS_YOU.has(resolveThreadListRowStatus(thread));
+}
+
+export function isOpenThread(thread: SidebarThreadSummary, now: string): boolean {
+  return thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now });
+}
+
+const PROJECT_TOPIC_PREFIX = "project:";
+
+/** A topic drawn for a project's ungrouped threads. No thread stores it. */
+export const isProjectTopic = (groupId: string) => groupId.startsWith(PROJECT_TOPIC_PREFIX);
+
+interface TopicThread {
+  readonly topicId: string;
+  readonly thread: SidebarThreadSummary;
+}
+// Rows are memoized on the thread object, so an unchanged thread keeps its copy.
+const topicThreads = new WeakMap<SidebarThreadSummary, TopicThread>();
+const sourceThreads = new WeakMap<SidebarThreadSummary, SidebarThreadSummary>();
+
+/**
+ * Lists each open ungrouped thread under its project: in the group that has the project's name
+ * when there is one, else in a topic of its own.
+ */
+export function withProjectTopics(
+  threads: readonly SidebarThreadSummary[],
+  projectNameOf: (thread: SidebarThreadSummary) => string | null,
+): readonly SidebarThreadSummary[] {
+  const now = new Date().toISOString();
+  const groupByName = new Map<string, ThreadGroup>();
+  for (const { group } of threads) {
+    if (group && !groupByName.has(group.name.toLowerCase()))
+      groupByName.set(group.name.toLowerCase(), group);
+  }
+  return threads.map((thread) => {
+    if (thread.group || !isOpenThread(thread, now)) return thread;
+    const name = projectNameOf(thread);
+    if (name === null) return thread;
+    const group = groupByName.get(name.toLowerCase()) ?? {
+      id: `${PROJECT_TOPIC_PREFIX}${name.toLowerCase()}`,
+      name,
+    };
+    const cached = topicThreads.get(thread);
+    if (cached?.topicId === group.id) return cached.thread;
+    const listed = { ...thread, group };
+    topicThreads.set(thread, { topicId: group.id, thread: listed });
+    sourceThreads.set(listed, thread);
+    return listed;
+  });
+}
+
+/** The group the thread is stored in, not the topic it lists under. */
+export function storedThreadGroup(thread: SidebarThreadSummary): ThreadGroup | null {
+  return (sourceThreads.get(thread) ?? thread).group ?? null;
+}
+
+const millis = (at: DateTime.Utc | null | undefined) => (at ? DateTime.toEpochMillis(at) : 0);
+
+const SAME_BATCH_MS = 60_000;
+
+/**
+ * The helpers a thread is running, and the ones that finished beside them. Helpers from earlier
+ * work ended before the oldest running one began, so they stay out.
+ */
+export function currentHelpers(
+  threadId: ThreadId,
+  descendants: ReadonlyArray<OrchestrationV2ThreadShell>,
+) {
+  const children = descendants.filter(
+    (shell) => shell.lineage.parentThreadId === threadId && shell.archivedAt === null,
+  );
+  const active = children.filter(isSubagentShellActive);
+  if (active.length === 0) return { active, finished: [] };
+  const since = Math.min(
+    ...active.map((shell) => millis(shell.activityRunStartedAt ?? shell.createdAt)),
+  );
+  const finished = children.filter(
+    (shell) =>
+      !isSubagentShellActive(shell) &&
+      // A helper the provider runs itself records no end, so its start decides.
+      (shell.latestRunCompletedAt
+        ? millis(shell.latestRunCompletedAt) >= since
+        : millis(shell.createdAt) >= since - SAME_BATCH_MS),
+  );
+  return { active, finished };
+}

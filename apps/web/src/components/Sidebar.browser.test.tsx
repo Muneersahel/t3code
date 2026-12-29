@@ -40,6 +40,7 @@ import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
+  useDescendantSubagentShells,
   useProjects,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
@@ -985,8 +986,9 @@ describe("sidebar rename", () => {
     await screen.rerender(show(running, other));
     await userEvent.keyboard("er");
     await expect.element(title).toHaveValue("Newer");
+    expect(row(idle)!.dataset.testid).not.toBe("sidebar-row-overview");
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(row(idle)).toBeNull());
+    await vi.waitFor(() => expect(row(idle)!.dataset.testid).toBe("sidebar-row-overview"));
 
     await rename(other);
     await screen.rerender(show(running, { ...other, archivedAt: "2026-01-02T00:00:00.000Z" }));
@@ -1415,7 +1417,11 @@ describe("sidebar thread card layout", () => {
     stack.defer(() => style.remove());
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarRowLayout: layout });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarRowLayout: layout,
+      sidebarWorkingShelfEnabled: false,
+    });
     const shortProject = project("web");
     const longName = "a-project-name-long-enough-to-crowd-any-line-it-is-placed-on";
     const remoteId = EnvironmentId.make("remote");
@@ -1512,8 +1518,6 @@ describe("sidebar thread card layout", () => {
         </div>
       </SidebarProvider>,
     );
-    const working = screen.getByRole("button", { name: "Working 1" });
-    if (working.element().getAttribute("aria-expanded") !== "true") await userEvent.click(working);
     for (const state of states) {
       await expect.element(screen.getByText(thread(state).title).first()).toBeVisible();
     }
@@ -1605,7 +1609,7 @@ describe("sidebar thread card layout", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
     const proj = project("t3code");
     const workingWithSubagents = makeThreadFixture({
       environmentId: proj.environmentId,
@@ -1679,11 +1683,6 @@ describe("sidebar thread card layout", () => {
       </SidebarProvider>,
     );
 
-    const workingToggle = screen.getByRole("button", { name: /^Working\s*2$/ });
-    if (workingToggle.element().getAttribute("aria-expanded") !== "true") {
-      await userEvent.click(workingToggle);
-    }
-
     await expect.element(screen.getByText(workingWithSubagents.title)).toBeVisible();
     await expect.element(screen.getByText(workingWithoutSubagents.title)).toBeVisible();
 
@@ -1699,6 +1698,89 @@ describe("sidebar thread card layout", () => {
     expect(badge?.textContent).toBe("4");
     expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
   });
+});
+
+it("lists what needs the user, then work in progress with its helpers, then topics by project", async () => {
+  await using _viewport = await useDesktopViewport();
+  using stack = new DisposableStack();
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  const shop = project("shop");
+  const running = (id: string) => ({
+    runtime: {
+      status: "running" as const,
+      activeRunId: RunId.make(`run-${id}`),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerName: "codex",
+      lastError: null,
+      updatedAt: "2026-06-20T00:05:00.000Z",
+    },
+    latestRun: {
+      runId: RunId.make(`run-${id}`),
+      status: "running" as const,
+      requestedAt: "2026-06-20T00:00:00.000Z",
+      startedAt: "2026-06-20T00:00:00.000Z",
+      completedAt: null,
+      assistantMessageId: null,
+    },
+  });
+  const thread = (id: string, overrides: Parameters<typeof makeThreadFixture>[0] = {}) =>
+    makeThreadFixture({
+      environmentId: shop.environmentId,
+      projectId: shop.id,
+      id: ThreadId.make(id),
+      title: id,
+      ...overrides,
+    });
+  // "Shop" has the project's name, so the project's ungrouped thread lists in it.
+  const group = { id: "shop-group", name: "Shop" };
+  const helper = {
+    ...thread("helper", { title: "Release review" }).source,
+    lineage: {
+      rootThreadId: ThreadId.make("grouped-working"),
+      parentThreadId: ThreadId.make("grouped-working"),
+      relationshipToParent: "subagent" as const,
+    },
+    status: "running" as const,
+    activityRunStatus: "running" as const,
+  };
+  vi.mocked(useProjects).mockReturnValue([shop]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    thread("grouped-idle", { group }),
+    thread("loose-idle"),
+    thread("grouped-working", { group, pinnedAt: "2026-01-02T00:00:00.000Z", ...running("a") }),
+    thread("asks", { group, ...running("b"), hasPendingUserInput: true }),
+  ]);
+  vi.mocked(useDescendantSubagentShells).mockImplementation((ref) =>
+    ref?.threadId === "grouped-working" ? [helper] : [],
+  );
+  stack.defer(() => vi.mocked(useDescendantSubagentShells).mockRestore());
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+
+  await expect.element(screen.getByText("Release review")).toBeInTheDocument();
+  const text = screen.container.textContent;
+  const expected = [
+    "Needs you",
+    "asks",
+    "In progress",
+    "grouped-working",
+    "Release review",
+    "Topics",
+    "grouped-idle",
+    "loose-idle",
+  ];
+  const positions = expected.map((part) => text.indexOf(part));
+  expect(positions).not.toContain(-1);
+  expect(positions).toEqual(positions.toSorted((a, b) => a - b));
+  const headings = [...screen.container.querySelectorAll('[data-sidebar-row^="group:"]')];
+  expect(headings.map((heading) => heading.textContent)).toEqual([expect.stringMatching(/Shop2$/)]);
 });
 
 describe("sidebar thread group collapse", () => {
@@ -1789,6 +1871,7 @@ describe("sidebar thread group rows", () => {
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
       sidebarRowLayout: { hidden: ["projectIcon"] },
+      sidebarWorkingShelfEnabled: false,
     });
     await using _restore = {
       [Symbol.asyncDispose]: async () => __setClientSettingsForTests(previousSettings),

@@ -1,0 +1,78 @@
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+
+import { makeThreadFixture } from "../../test-fixtures";
+import {
+  currentHelpers,
+  isProjectTopic,
+  storedThreadGroup,
+  withProjectTopics,
+} from "./sidebarOverview.logic";
+
+describe("withProjectTopics", () => {
+  const shop = ProjectId.make("shop");
+  const group = { id: "g", name: "Shop" };
+  const nameOf = (thread: { projectId: string }) => thread.projectId;
+
+  it("lists an ungrouped thread under its project without storing a group", () => {
+    const grouped = makeThreadFixture({ id: ThreadId.make("a"), projectId: shop, group });
+    const loose = makeThreadFixture({ id: ThreadId.make("b"), projectId: shop });
+    const other = makeThreadFixture({ id: ThreadId.make("c"), projectId: ProjectId.make("docs") });
+    const threads = [grouped, loose, other];
+    const listed = withProjectTopics(threads, nameOf);
+
+    expect(listed.map((thread) => thread.group?.name)).toEqual(["Shop", "Shop", "docs"]);
+    expect(listed[1]!.group?.id).toBe("g");
+    expect(isProjectTopic(listed[2]!.group!.id)).toBe(true);
+    expect(listed.map(storedThreadGroup)).toEqual([group, null, null]);
+    // Rows are memoized on the thread object.
+    expect(withProjectTopics(threads, nameOf)[2]).toBe(listed[2]);
+  });
+
+  it("leaves settled and snoozed threads as they are", () => {
+    const settled = makeThreadFixture({ projectId: shop, settledOverride: "settled" });
+    const snoozed = makeThreadFixture({
+      projectId: shop,
+      snoozedAt: "2026-01-01T00:00:00.000Z",
+      snoozedUntil: "2999-01-01T00:00:00.000Z",
+    });
+    expect(withProjectTopics([settled, snoozed], nameOf)).toEqual([settled, snoozed]);
+  });
+});
+
+it("shows helpers that finished beside a running one, not those from earlier work", () => {
+  const parent = ThreadId.make("parent");
+  const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, minute));
+  const helper = (id: string, startedAt: number, completedAt: number | null) => ({
+    ...makeThreadFixture({ id: ThreadId.make(id) }).source,
+    lineage: {
+      rootThreadId: parent,
+      parentThreadId: parent,
+      relationshipToParent: "subagent" as const,
+    },
+    status: completedAt === null ? ("running" as const) : ("completed" as const),
+    activityRunStatus: completedAt === null ? ("running" as const) : null,
+    activityRunStartedAt: completedAt === null ? at(startedAt) : null,
+    latestRunCompletedAt: completedAt === null ? null : at(completedAt),
+  });
+  const earlier = helper("earlier", 0, 5);
+  const beside = helper("beside", 10, 12);
+  const running = helper("running", 10, null);
+  const native = (id: string, createdAt: number) => ({
+    ...helper(id, 0, 0),
+    createdAt: at(createdAt),
+    latestRunCompletedAt: null,
+  });
+
+  const both = currentHelpers(parent, [
+    earlier,
+    beside,
+    running,
+    native("native-earlier", 2),
+    native("native-beside", 10),
+  ]);
+  expect(both.active.map(({ id }) => id)).toEqual(["running"]);
+  expect(both.finished.map(({ id }) => id)).toEqual(["beside", "native-beside"]);
+  expect(currentHelpers(parent, [earlier, beside])).toEqual({ active: [], finished: [] });
+});

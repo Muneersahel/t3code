@@ -112,8 +112,28 @@ export function SidebarDragBoundary(props: {
   );
 }
 
+export function SidebarOverviewHeading(props: { label: string; count?: number }) {
+  return (
+    <div className="flex h-8 items-center gap-1.5 px-2.5 text-xs font-semibold text-sidebar-foreground/75">
+      {props.label}
+      {props.count === undefined ? null : (
+        <span className="font-normal text-secondary-label tabular-nums">{props.count}</span>
+      )}
+    </div>
+  );
+}
+
+/** The first heading of the threads in progress, which starts their part of the list. */
+export function SidebarOverviewHeader(props: { label: string; count: number }) {
+  return (
+    <SortableSidebarMarker marker="working-header" data-testid="sidebar-working-header">
+      <SidebarOverviewHeading {...props} />
+    </SortableSidebarMarker>
+  );
+}
+
 export function SidebarSectionHeader(props: {
-  marker: "working-header" | "snoozed-header" | "settled-header";
+  marker: "snoozed-header" | "settled-header";
   label: string;
   /** A muted trailing count. */
   count: number;
@@ -122,12 +142,7 @@ export function SidebarSectionHeader(props: {
   isDropTarget?: boolean;
   toggle: { expanded: boolean; onToggle: () => void };
 }) {
-  const shelf =
-    props.marker === "working-header"
-      ? "working"
-      : props.marker === "snoozed-header"
-        ? "snoozed"
-        : "settled";
+  const shelf = props.marker === "snoozed-header" ? "snoozed" : "settled";
   return (
     <SortableSidebarMarker
       marker={props.marker}
