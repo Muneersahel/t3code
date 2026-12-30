@@ -1808,6 +1808,56 @@ it("lists shortcuts to what needs the user and what ran last above the topics", 
   await expect.poll(() => titles("sidebar-row-shortcut")).toEqual(named("finished"));
 });
 
+it("keeps a hovered row's buttons clear of its pin and helpers", async () => {
+  await using _viewport = await useDesktopViewport();
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  const shop = project("shop");
+  const parent = { ...threadShell(shop.id, 0), pinnedAt: "2026-01-02T00:00:00.000Z" };
+  const helper = {
+    ...threadShell(shop.id, 1).source,
+    lineage: {
+      rootThreadId: parent.id,
+      parentThreadId: parent.id,
+      relationshipToParent: "subagent" as const,
+    },
+    status: "running" as const,
+    activityRunStatus: "running" as const,
+  };
+  vi.mocked(useProjects).mockReturnValue([shop]);
+  vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([shop.environmentId]));
+  vi.mocked(useQuietThreadShells).mockReturnValue([parent]);
+  vi.mocked(useDescendantSubagentShells).mockReturnValue([helper]);
+  stack.defer(() => vi.mocked(useDescendantSubagentShells).mockRestore());
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const row = screen.getByTestId("sidebar-row-topic");
+  await expect.element(row).toBeInTheDocument();
+  const helpers = [...row.element().querySelectorAll(".sr-only")].find((label) =>
+    label.textContent.startsWith("Helpers at work"),
+  )!.parentElement!;
+  const shown = () => helpers.checkVisibility({ opacityProperty: true });
+  expect(shown()).toBe(true);
+  await row.hover();
+  await expect.poll(shown).toBe(false);
+  const pin = row.element().querySelector(".lucide-pin")!.getBoundingClientRect();
+  const snooze = row
+    .getByRole("button", { name: /snooze/i })
+    .element()
+    .getBoundingClientRect();
+  expect(pin.right).toBeLessThanOrEqual(snooze.left);
+});
+
 it("lists snoozed threads straight under Snoozed, the next to wake first", async () => {
   await using _viewport = await useDesktopViewport();
   using stack = new DisposableStack();

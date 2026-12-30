@@ -2353,13 +2353,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 snoozeMenuOpen && "absolute right-0 opacity-0",
               ),
           "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
-          variant === "overview" &&
-            hasStatusSlotControls &&
-            "static group-any-hover/sidebar-row:static group-has-[:focus-visible]/sidebar-status-slot:static",
         )}
       >
         {variant === "overview" ? (
-          <OverviewStatus topStatus={topStatus} status={status} thread={thread} />
+          <span className="inline-flex items-center gap-2.5">
+            {props.preview ? null : (
+              <OverviewHelperCount
+                thread={thread}
+                providerEntryByInstanceId={props.providerEntryByInstanceId}
+              />
+            )}
+            <OverviewStatus topStatus={topStatus} status={status} thread={thread} />
+          </span>
         ) : statusInSlot && statusNode !== null ? (
           statusNode
         ) : timeInStatusSlot ? (
@@ -2373,12 +2378,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             // the status label after the pointer leaves. Use focus-visible instead.
             "pointer-events-none absolute inset-y-0 right-0 flex items-stretch opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:static has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100",
             snoozeMenuOpen && "pointer-events-auto static opacity-100",
-            // Over the title, not beside it, so hovering does not move the title's end.
-            variant === "overview" &&
-              cn(
-                "absolute rounded-md pl-2 group-any-hover/sidebar-row:absolute has-[:focus-visible]:absolute",
-                props.isActive ? "bg-sidebar-row-active" : "bg-sidebar-row-hover",
-              ),
           )}
         >
           {hasUnsentDraft ? (
@@ -2494,12 +2493,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
             {draftIndicator}
             {title}
-            {props.preview ? null : (
-              <OverviewHelperCount
-                thread={thread}
-                providerEntryByInstanceId={props.providerEntryByInstanceId}
-              />
-            )}
             {inTopic ? pinIndicator : null}
             {statusSlot}
             {props.sweepAction !== null ? dragDestination : null}
