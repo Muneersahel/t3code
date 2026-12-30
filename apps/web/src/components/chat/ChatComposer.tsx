@@ -1519,6 +1519,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [composerMenuAnchor, setComposerMenuAnchor] = useState<HTMLDivElement | null>(null);
   const [hasWrappedPrompt, observeWrappedPrompt] = useComposerMultilinePrompt();
   const hasMultilinePrompt = prompt.includes("\n") || hasWrappedPrompt;
+  // One line until the text needs two. The taller layout is wider, so text that wrapped in the
+  // slim one can fit it on a line; it stays tall until the prompt is empty again.
+  const [promptOutgrewLine, setPromptOutgrewLine] = useState(false);
+  if (hasMultilinePrompt ? !promptOutgrewLine : promptOutgrewLine && prompt === "") {
+    setPromptOutgrewLine(hasMultilinePrompt);
+  }
   // A pending question stays expanded: its card moves into the banner dock,
   // so collapsing would leave the surface empty and squashed beneath it.
   const isComposerCollapsedMobile =
@@ -5178,6 +5184,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : shortcutLabelForCommand(keybindings, "thread.stop", {
         context: { composerEmpty: true, turnRunning: true },
       });
+  // Everything but the text, the attach button and send has another place, or nothing to show.
+  const isComposerSlim =
+    !isMobileViewport &&
+    stripControlsHost !== null &&
+    !promptOutgrewLine &&
+    !composerAttachmentMediaRow &&
+    !composerAttachmentFileList &&
+    !(queuedTiles && queuedTiles.length > 0) &&
+    keys.length === 0 &&
+    pendingUserInputs.length === 0 &&
+    speechInput.state.phase === "idle" &&
+    speechDownload === null &&
+    props.resumeCompactionTokens === null &&
+    !(providerInputSubmissionError?.message ?? composerSubmissionError);
   const composerForm = (
     <form
       ref={composerFormRef}
@@ -5304,9 +5324,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <div
             ref={composerSurfaceRef}
             data-chat-composer-surface="true"
+            data-composer-slim={isComposerSlim}
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
-              "rounded-2xl transition-[background-color] duration-200",
+              "rounded-(--composer-radius) transition-[background-color] duration-200",
+              isComposerSlim && "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
               isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
               projectSelectionRequired ? "opacity-75" : null,
@@ -5410,6 +5432,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               className={cn(
                 "relative px-4 pb-2",
                 "pt-3.5 sm:pt-4",
+                isComposerSlim && "col-start-2 row-start-1 px-1.5 py-3 sm:pt-3",
                 isComposerCollapsedMobile && "hidden",
               )}
             >
@@ -5654,9 +5677,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     keys.length === 0 &&
                     speechInput.state.phase === "idle" &&
                     "hidden sm:flex",
+                  isComposerSlim && "contents",
                 )}
               >
-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+                {composerAttachButton ? (
+                  <div className={isComposerSlim ? "col-start-1 row-start-1 ps-2" : "me-2"}>
+                    {composerAttachButton}
+                  </div>
+                ) : null}
                 {keys.length > 0 ? (
                   <Button
                     type="button"
@@ -5675,7 +5703,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   data-chat-composer-primary-actions-compact={
                     isComposerPrimaryActionsCompact ? "true" : "false"
                   }
-                  className="relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
+                  className={cn(
+                    "relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2",
+                    isComposerSlim && "col-start-3 row-start-1 pe-2",
+                  )}
                 >
                   <div
                     ref={attachExpandedComposerControls}
