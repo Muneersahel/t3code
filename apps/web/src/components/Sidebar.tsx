@@ -2029,12 +2029,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   // The ref write stops the compiler memoizing this, and every row receives it.
+  // A thread with a shortcut has two rows; the editor opens in the one the rename came from.
+  const [renamingInTopic, setRenamingInTopic] = useState(false);
   const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
     if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
+    setRenamingInTopic(false);
     setRenamingThreadRef(threadRef);
     setRenamingSection(sectionByThreadKey.get(scopedThreadKey(threadRef)) ?? "active");
     setRenamingTitle(title);
     renamingOriginalTitleRef.current = title;
+  });
+  const startTopicRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
+    startThreadRename(threadRef, title);
+    setRenamingInTopic(true);
   });
   const cancelThreadRename = () => setRenamingThreadRef(null);
   const commitThreadRename = (threadRef: ScopedThreadRef, title: string) => {
@@ -2071,6 +2078,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const isMac = isMacPlatform(navigator.platform);
     const isModClick = isMac ? event.metaKey : event.ctrlKey;
     const threadKey = scopedThreadKey(threadRef);
+    const inTopic = event.currentTarget.closest("[data-thread-item]") !== null;
     const openThreadKey =
       routeRowThreadKey !== null && orderedThreadKeysRef.current.includes(routeRowThreadKey)
         ? routeRowThreadKey
@@ -2082,10 +2090,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (event.shiftKey) {
       event.preventDefault();
-      const fromShortcut = event.currentTarget.closest("[data-thread-item]") === null;
       rangeSelectTo(
         threadKey,
-        fromShortcut ? navigationKeysRef.current : orderedThreadKeysRef.current,
+        inTopic ? orderedThreadKeysRef.current : navigationKeysRef.current,
         openThreadKey,
       );
       return;
@@ -2130,7 +2137,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       // Focus may be back in a terminal, which must not also send F2 to its program.
       keyEvent.preventDefault();
       keyEvent.stopPropagation();
-      startThreadRename(threadRef, thread.title);
+      if (inTopic) startTopicRename(threadRef, thread.title);
+      else startThreadRename(threadRef, thread.title);
     };
     doc.addEventListener("keydown", onNextKey, true);
     doc.addEventListener("pointerdown", disarm, true);
@@ -3639,6 +3647,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       position: { x: number; y: number },
       source: ContextMenuSource,
       fromSearch = false,
+      fromTopic = false,
     ) => {
       void (async () => {
         const api = readLocalApi();
@@ -3807,7 +3816,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           }
           case "rename":
-            startThreadRename(threadRef, thread.title);
+            if (fromTopic) startTopicRename(threadRef, thread.title);
+            else startThreadRename(threadRef, thread.title);
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);
@@ -3921,6 +3931,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       })();
     },
+  );
+  const handleTopicContextMenu = useStableCallback(
+    (threadRef: ScopedThreadRef, position: { x: number; y: number }, source: ContextMenuSource) =>
+      handleThreadContextMenu(threadRef, position, source, false, true),
   );
   const handleSearchResultContextMenu = useStableCallback(
     (threadRef: ScopedThreadRef, position: { x: number; y: number }, source: ContextMenuSource) =>
@@ -4372,7 +4386,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard = section === "active" || section === "pinned" || isShortcut;
                       const outline = outlines.get(threadKey);
                       const fold = outline && !isShortcut ? topicFolds.get(outline.id) : undefined;
-                      // A thread with a shortcut shows its editor, jump number and reveal there.
+                      // A thread with a shortcut shows its jump number and reveal there.
                       const leads = isShortcut || !shortcutKeys.includes(threadKey);
                       const Row = isShortcut ? MemoShortcutThreadRow : MemoSortableThreadRow;
                       const rowVariant =
@@ -4497,13 +4511,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           timestampFormat={timestampFormat}
                           onThreadClick={handleThreadClickStable}
                           onThreadActivate={navigateToThread}
-                          onStartRename={startThreadRename}
+                          onStartRename={isShortcut ? startThreadRename : startTopicRename}
                           onRenameTitleChange={setRenamingTitle}
                           onCommitRename={commitThreadRename}
                           onCancelRename={cancelThreadRename}
-                          isRenaming={leads && renamingThreadKey === threadKey}
+                          isRenaming={
+                            renamingThreadKey === threadKey &&
+                            (isShortcut
+                              ? !renamingInTopic
+                              : renamingInTopic || !shortcutKeys.includes(threadKey))
+                          }
                           renamingTitle={renamingThreadKey === threadKey ? renamingTitle : ""}
-                          onContextMenu={handleThreadContextMenu}
+                          onContextMenu={
+                            isShortcut ? handleThreadContextMenu : handleTopicContextMenu
+                          }
                           onSettle={attemptSettleStable}
                           onActionSweepStart={isShortcut ? ignoreSweep : startActionSweep}
                           onUnsettle={attemptUnsettle}
