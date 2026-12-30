@@ -59,11 +59,11 @@ describe("thread details items", () => {
         threadDetailsOrder: ["relationships", "retired", "environment", "branch", "relationships"],
       }),
     ).toEqual([
-      "relationships",
+      "pullRequest",
       "tasks",
-      "usage",
-      "context",
-      "machineLoad",
+      "relationships",
+      "servers",
+      "automations",
       "environment",
       "workspace",
       "openIn",
@@ -71,25 +71,24 @@ describe("thread details items", () => {
       "branch",
       "git",
       "repositories",
-      "servers",
-      "automations",
+      "usage",
+      "context",
+      "machineLoad",
     ]);
   });
 
   it("saves an order equal to the default as empty", () => {
     const order = resolveThreadDetailsOrder({ threadDetailsOrder: [] });
     const moved = moveThreadDetailsBlock(order, "usage", "environment");
-    expect(moved[0]).toBe("usage");
+    expect(moved.indexOf("usage")).toBe(moved.indexOf("environment") - 1);
     expect(
       moveThreadDetailsBlock(
         resolveThreadDetailsOrder({ threadDetailsOrder: moved }),
         "usage",
-        "tasks",
+        "repositories",
       ),
     ).toEqual([]);
-    expect(moveThreadDetailsBlock(order, "environment", "workspace").slice(0, 2)).toEqual([
-      "workspace",
-      "environment",
-    ]);
+    const swapped = moveThreadDetailsBlock(order, "environment", "workspace");
+    expect(swapped.indexOf("workspace")).toBe(swapped.indexOf("environment") - 1);
   });
 });

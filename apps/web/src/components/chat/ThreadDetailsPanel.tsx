@@ -26,6 +26,7 @@ import {
   ThreadDetailsUsage,
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
+import { ThreadDetailsHelpers, ThreadDetailsPullRequest } from "./ThreadDetailsNow";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
@@ -231,6 +232,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           showGitControls: props.offersWorkspaceModes,
         } satisfies ComponentProps<typeof BranchToolbar>;
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
+          // The branch block lists pull requests itself.
+          pullRequest:
+            props.draftId || show.branch || show.pullRequests ? null : (
+              <ThreadDetailsPullRequest threadRef={activeThreadRef} />
+            ),
           environment: show.environment ? (
             <BranchToolbar
               {...runContextProps}
@@ -334,17 +340,17 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             ) : null,
           relationships:
             density === "full" && !props.draftId && (visible.lineage || visible.sideChats) ? (
-              <ThreadRelationshipsPanel
-                environmentId={props.environmentId}
-                threadId={props.threadId}
-                showLineage={visible.lineage}
-                showSideChats={visible.sideChats}
-              />
+              <ThreadDetailsHelpers threadRef={activeThreadRef}>
+                <ThreadRelationshipsPanel
+                  environmentId={props.environmentId}
+                  threadId={props.threadId}
+                  showLineage={visible.lineage}
+                  showSideChats={visible.sideChats}
+                />
+              </ThreadDetailsHelpers>
             ) : null,
           tasks:
-            visible.tasks && props.taskList ? (
-              <ThreadDetailsTasks plan={props.taskList} compact={density !== "full"} />
-            ) : null,
+            visible.tasks && props.taskList ? <ThreadDetailsTasks plan={props.taskList} /> : null,
           usage: visible.usage ? (
             <ThreadDetailsUsage
               {...props.usage}
@@ -367,7 +373,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
 
               {/* Shown only when no section above has content, so an emptied card can be refilled.
                   `:not(:empty)` instead of `>*` makes WebKit restyle the page for each added icon. */}
-              <div className="p-2 group-has-[[data-thread-details-block]>*]/details-items:hidden">
+              <div className="p-2.5 group-has-[[data-thread-details-block]>*]/details-items:hidden">
                 <ThreadDetailsControl
                   size="xs"
                   variant="ghost"

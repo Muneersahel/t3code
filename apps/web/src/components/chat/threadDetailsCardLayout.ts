@@ -32,21 +32,19 @@ export function resolveThreadDetailsCardLayout({
   topInset?: number;
 }) {
   const gap = THREAD_DETAILS_CARD_GAP;
-  const x = container.width - width - gap;
+  const x = container.width - width;
   // The transition ends are sampled once, so a resize mid-animation can leave them
   // wider than the container is now.
   const fitWidth = Math.min(narrowestWidth, container.width);
-  if (fitWidth - width - gap - DETAILS_CARD_CLEARANCE - lane.padding < lane.minChatWidth)
-    return null;
-  const y = gap + topInset;
+  if (fitWidth - width - DETAILS_CARD_CLEARANCE - lane.padding < lane.minChatWidth) return null;
+  const y = topInset;
   const height =
     overlapsDetailsCard && frame && frame.x + frame.width > x - gap && frame.x < x + width + gap
       ? Math.min(container.height - y - gap, frame.y - y - gap)
-      : container.height - y - gap;
+      : container.height - y;
   if (height < 160) return null;
   return {
     x,
-    right: gap,
     width,
     y,
     height,

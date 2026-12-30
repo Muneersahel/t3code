@@ -14,7 +14,7 @@ import { Link } from "@tanstack/react-router";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
+import { ChevronDownIcon, RotateCcwIcon, TrendingUpIcon } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -38,7 +38,10 @@ import { saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
-import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
+import {
+  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+  THREAD_DETAILS_PANEL_TEXT_CLASS,
+} from "./threadDetailsPanelStyles";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
   limitReading,
@@ -153,10 +156,7 @@ export function ThreadDetailsUsage({
         limits?.needsUsageAccess || rows.length === 0 ? true : undefined
       }
     >
-      <div
-        ref={limitsRef}
-        className="grid grid-cols-[minmax(3.75rem,auto)_minmax(2rem,1fr)_minmax(4.5rem,auto)] gap-x-3 gap-y-1 text-xs"
-      >
+      <div ref={limitsRef} className="flex flex-col text-xs">
         {limits?.needsUsageAccess && providerInstanceId !== null ? (
           <UsageAccessRow
             environmentId={environmentId}
@@ -191,7 +191,7 @@ export function ThreadDetailsUsage({
               onOpenChange={(open) =>
                 setCollapsed((current) => ({ ...collapsedGroups(current), [key]: !open }))
               }
-              className="col-span-3 min-w-0"
+              className="min-w-0"
             >
               <CollapsibleTrigger render={<ThreadDetailsControl />} className="group/limits">
                 {driver ? (
@@ -258,7 +258,7 @@ export function ThreadDetailsUsage({
                 </span>
               </CollapsibleTrigger>
               <CollapsiblePanel>
-                <div className="grid grid-cols-[minmax(3.75rem,auto)_minmax(2rem,1fr)_minmax(4.5rem,auto)] gap-x-3 pt-0.5">
+                <div className="flex flex-col pb-1">
                   {limits.flatMap(({ key, reading }) => {
                     const { weeklyMembers } = reading;
                     const props = { anchor: limitsRef, now, showUsed, accountLabel };
@@ -301,11 +301,11 @@ function UsageAccessRow({
   if (provider === undefined) return null;
   return (
     <>
-      <div className="col-span-3 grid h-6 grid-cols-subgrid items-center px-2.5">
+      <div className="flex h-8 items-center justify-between px-2.5">
         <span className="text-muted-foreground">
           {gt({ context: "usage limits row label" })`Limits`}
         </span>
-        <span className="col-span-2 text-end">
+        <span>
           {canAnswer ? (
             <Button size="micro" variant="outline" onClick={() => setOpen(true)}>
               {gt({ context: "allow reading an agent's usage limits" })`Set up`}
@@ -378,8 +378,9 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
       showHeading={false}
       data-thread-details-compact-rows
     >
-      <div className="grid grid-cols-[minmax(3.75rem,auto)_minmax(2rem,1fr)_minmax(4.5rem,auto)] gap-x-3 text-xs">
+      <div className="text-xs">
         <UsageRow
+          ring
           label={gt({ context: "context window row label" })`Context`}
           fill={used}
           tone={used === null ? null : used >= 90 ? "error" : used >= 80 ? "warning" : null}
@@ -508,29 +509,37 @@ function LimitRow({
               ...timing,
               ...(account ? [account] : []),
             ].join(". ")}
-            className="col-span-3 grid min-h-6 grid-cols-subgrid items-center rounded-lg px-2.5 text-foreground/80 outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
+            className="flex flex-col gap-1.5 rounded-lg px-2.5 pt-1 pb-2 text-foreground/80 outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
           />
         }
       >
-        <span className="flex max-w-36 min-w-0 items-center gap-1.5 text-muted-foreground">
+        <span className="flex w-full min-w-0 items-center gap-1.5 text-muted-foreground">
           <span className="truncate">{window.label}</span>
           {chip ? (
             <AccountChip email={chip} />
           ) : name ? (
             <span className="truncate text-muted-foreground">{name}</span>
           ) : null}
+          <span className="ms-auto flex shrink-0 items-center gap-2 tabular-nums">
+            {reset ? (
+              <span className="flex items-center gap-1">
+                <RotateCcwIcon aria-hidden className="size-3" />
+                {reset.duration}
+              </span>
+            ) : null}
+            <span
+              className={cn(
+                "inline-flex items-center gap-0.5 font-medium",
+                limitValueColor(tone),
+                tone && "light:brightness-85",
+              )}
+            >
+              {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
+              {displayed}%
+            </span>
+          </span>
         </span>
         <UsageBar fill={displayed} tone={tone} tick={tick} />
-        <span
-          className={cn(
-            "inline-flex items-center justify-end gap-0.5 font-medium tabular-nums",
-            limitValueColor(tone),
-            tone && "light:brightness-85",
-          )}
-        >
-          {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
-          {displayed}%
-        </span>
       </TooltipTrigger>
       <TooltipPopup anchor={anchor} side="left" sideOffset={16} describesTrigger={false}>
         <div className="flex flex-col gap-0.5 text-muted-foreground">
@@ -552,7 +561,7 @@ function UsageBar({
   muted = false,
 }: Pick<Parameters<typeof UsageRow>[0], "tone" | "tick" | "muted"> & { readonly fill: number }) {
   return (
-    <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
+    <span className="relative block h-[3px] w-full rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
       {fill > 0 ? (
         <span
           className={cn(
@@ -580,7 +589,26 @@ function UsageBar({
   );
 }
 
-/** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
+function UsageRing({ fill, tone }: { readonly fill: number; readonly tone: UsageTone }) {
+  return (
+    <svg aria-hidden viewBox="0 0 16 16" fill="none" strokeWidth="2.5" className="size-4 shrink-0">
+      <circle cx="8" cy="8" r="6" className="stroke-foreground/15" />
+      <circle
+        cx="8"
+        cy="8"
+        r="6"
+        pathLength="100"
+        strokeDasharray={`${fill} 100`}
+        transform="rotate(-90 8 8)"
+        className={
+          tone === "error" ? "stroke-error" : tone === "warning" ? "stroke-warning" : "stroke-info"
+        }
+      />
+    </svg>
+  );
+}
+
+/** A label and value over a hairline bar; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
 export function UsageRow({
   label,
   fill,
@@ -592,6 +620,7 @@ export function UsageRow({
   tooltip,
   muted = false,
   opensUsage = false,
+  ring = false,
 }: {
   readonly label: string;
   /** Bar fill from 0 to 100. Null hides the bar. */
@@ -606,13 +635,16 @@ export function UsageRow({
   readonly tooltip: ReactNode;
   readonly muted?: boolean;
   readonly opensUsage?: boolean;
+  /** Draws the fill as a ring in place of an icon, for a row beside the card's icon rows. */
+  readonly ring?: boolean;
 }) {
   const gt = useGT();
   // A description is only read on focus, so NVDA browse mode would skip these details.
   const rowProps = {
     "aria-label": [gt`${{ label }}: ${{ value: ariaValue }}`, ...description].join(". "),
     className: cn(
-      "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
+      "flex flex-col rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
+      ring ? "h-8 justify-center" : "gap-1.5 pt-1 pb-2",
       opensUsage
         ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
         : "cursor-default",
@@ -630,26 +662,34 @@ export function UsageRow({
           )
         }
       >
-        <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
-          {label}
+        <span className={cn("flex w-full items-center", ring ? "gap-2.5" : "gap-2")}>
+          {ring ? <UsageRing fill={fill ?? 0} tone={tone} /> : null}
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate group-hover:text-foreground",
+              ring ? THREAD_DETAILS_PANEL_TEXT_CLASS : "text-muted-foreground",
+            )}
+          >
+            {label}
+          </span>
+          <span
+            className={cn(
+              "font-medium whitespace-nowrap tabular-nums",
+              tone === "error"
+                ? "text-error-foreground"
+                : tone === "warning"
+                  ? "text-warning-foreground"
+                  : fill === null
+                    ? "text-muted-foreground"
+                    : "text-foreground/80",
+            )}
+          >
+            {value}
+          </span>
         </span>
-        {fill !== null ? <UsageBar fill={fill} tone={tone} tick={tick} muted={muted} /> : null}
-        <span
-          className={cn(
-            // Text-only rows span the bar column so they never widen the shared value column.
-            "text-end font-medium whitespace-nowrap tabular-nums",
-            fill === null && "col-span-2",
-            tone === "error"
-              ? "text-error-foreground"
-              : tone === "warning"
-                ? "text-warning-foreground"
-                : fill === null
-                  ? "text-muted-foreground"
-                  : "text-foreground/80",
-          )}
-        >
-          {value}
-        </span>
+        {fill !== null && !ring ? (
+          <UsageBar fill={fill} tone={tone} tick={tick} muted={muted} />
+        ) : null}
       </TooltipTrigger>
       {/* Rows sit 8px inside the card; clear its edge instead of overlapping it. */}
       <TooltipPopup side="left" sideOffset={16} describesTrigger={description.length === 0}>

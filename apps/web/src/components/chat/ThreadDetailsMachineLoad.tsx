@@ -1,3 +1,4 @@
+import { CpuIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type HostStorageSummary,
@@ -20,7 +21,7 @@ import { useOwnerWindow } from "../../lib/ownerWindow";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { HiddenThreadContext } from "./backgroundThread";
-import { ThreadDetailsSection } from "./ThreadDetailsSection";
+import { ThreadDetailsFold } from "./ThreadDetailsNow";
 import { UsageRow } from "./ThreadDetailsUsage";
 import type { UsageTone } from "./ThreadDetailsUsage.logic";
 
@@ -177,25 +178,24 @@ export function ThreadDetailsMachineLoad({
   const storage = summarizeHostStorage(snapshot);
   const cpuTone = toneOf(pressure?.cpu);
   const ioTone = toneOf(pressure?.io);
+  const cpuValue =
+    snapshot.cpuUtilization === null ? gt`Unavailable` : `${percentOf(snapshot.cpuUtilization)}%`;
   const ioDetail = gt`Some tasks are waiting for disk reads or writes.`;
   return (
-    <ThreadDetailsSection
-      headingId="thread-details-machine-load-heading"
-      title={gt`Machine load`}
-      showHeading={false}
-      data-thread-details-compact-rows
+    <ThreadDetailsFold
+      storageKey="machine"
+      icon={CpuIcon}
+      label={gt({ context: "thread details row: the computer the thread runs on" })`Machine`}
+      summary={gt({ context: "machine load row label" })`CPU`}
+      closedValue={cpuValue}
     >
-      <div className="grid grid-cols-[auto_minmax(1.5rem,1fr)_auto] gap-x-3 text-xs">
+      <div className="flex flex-col pb-1 text-xs">
         <UsageRow
           label={gt({ context: "machine load row label" })`CPU`}
           fill={snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization)}
           tone={cpuTone}
           muted
-          value={
-            snapshot.cpuUtilization === null
-              ? gt`Unavailable`
-              : `${percentOf(snapshot.cpuUtilization)}%`
-          }
+          value={cpuValue}
           tooltip={
             <span className="text-foreground">
               {cpuTone === null
@@ -258,6 +258,6 @@ export function ThreadDetailsMachineLoad({
           />
         ) : null}
       </div>
-    </ThreadDetailsSection>
+    </ThreadDetailsFold>
   );
 }

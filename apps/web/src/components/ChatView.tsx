@@ -4237,6 +4237,10 @@ export default function ChatView(props: ChatViewProps) {
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
             className={cn(
+              // Carries the details column up to the top of the window.
+              threadPanelOpen &&
+                threadPanelPresentation === "inline" &&
+                "isolate before:pointer-events-none before:absolute before:inset-y-0 before:end-0 before:-z-10 before:w-(--thread-details-panel-width) before:border-s before:border-border before:bg-(--thread-details-column)",
               "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
               isElectron
                 ? cn(

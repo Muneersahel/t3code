@@ -18,7 +18,6 @@ import { usePortalContainer } from "../ui/portal-container";
 
 import { updateClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
-import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS } from "./threadDetailsPanelStyles";
 import {
   moveThreadDetailsBlock,
@@ -62,7 +61,7 @@ export function ThreadDetailsBlocks(props: {
   const runs: Block[][] = [];
   for (const block of shown) {
     const last = runs.at(-1);
-    if (last && block.group !== null && last[0]!.group === block.group) last.push(block);
+    if (last && last[0]!.group === block.group) last.push(block);
     else runs.push([block]);
   }
   // A block that renders nothing is hidden by CSS. Left in the list, its zero-size box throws
@@ -90,7 +89,11 @@ export function ThreadDetailsBlocks(props: {
       ),
     });
   };
-  const groupTitles = { workspace: gt`Workspace`, versionControl: gt`Version Control` };
+  const groupTitles = {
+    now: gt({ context: "thread details heading: what the thread does now" })`Right now`,
+    environment: gt`Environment`,
+    usage: gt({ context: "thread details heading: limits, context and machine" })`Usage`,
+  };
   const sortableIds = sameIdsAsBefore(
     shown.map((block) => block.id).filter((id) => !hiddenWhileDragging.has(id)),
   );
@@ -153,42 +156,23 @@ export function ThreadDetailsBlocks(props: {
                 data-thread-details-block-id={block.id}
                 className="group/block relative has-[>div:last-child:empty]:hidden has-[>button[data-dragging]]:opacity-40"
               >
-                <BlockGrip
-                  block={block}
-                  inset={group === null ? "section" : "row"}
-                  disabled={hiddenWhileDragging.has(block.id)}
-                />
+                <BlockGrip block={block} disabled={hiddenWhileDragging.has(block.id)} />
                 <div data-thread-details-block>{props.blocks[block.id]}</div>
               </div>
             ));
             return (
               <div
                 // Stable while blocks move within a run, so the section keeps its children's state.
-                key={
-                  group === null
-                    ? run[0]!.id
-                    : `${group}-${runs.slice(0, index).filter((other) => other[0]!.group === group).length}`
-                }
+                key={`${group}-${runs.slice(0, index).filter((other) => other[0]!.group === group).length}`}
                 data-thread-details-unit
-                // A unit hides when its blocks render nothing; a divider follows only a unit that shows.
+                // A group hides when its blocks render nothing.
                 // `:not(:empty)` instead of `>*` makes WebKit restyle the page for each added icon.
-                className={cn(
-                  "not-has-[[data-thread-details-block]>*]:hidden",
-                  "border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]>*)~&]:border-t",
-                )}
+                className="px-2.5 pt-3 last:pb-3 not-has-[[data-thread-details-block]>*]:hidden"
               >
-                {group === null ? (
-                  rows
-                ) : (
-                  <ThreadDetailsSection
-                    headingId={`thread-details-${run[0]!.id}-group-heading`}
-                    title={groupTitles[group]}
-                    showHeading={false}
-                    separated={false}
-                  >
-                    <div className="flex flex-col">{rows}</div>
-                  </ThreadDetailsSection>
-                )}
+                <h3 className="px-2.5 pb-1.5 text-xs font-medium text-muted-foreground select-none">
+                  {groupTitles[group]}
+                </h3>
+                <div className="flex flex-col rounded-xl bg-foreground/4 p-1">{rows}</div>
               </div>
             );
           })}
@@ -218,7 +202,6 @@ export function ThreadDetailsBlocks(props: {
 // Memoized: grips are built in a loop, where the compiler cannot cache their elements.
 const BlockGrip = memo(function BlockGrip(props: {
   readonly block: Block;
-  readonly inset: "section" | "row";
   readonly disabled: boolean;
 }) {
   const gt = useGT();
@@ -263,11 +246,7 @@ const BlockGrip = memo(function BlockGrip(props: {
         {...listeners}
         aria-label={gt`Move ${{ name: m(props.block.label) }}`}
         className={cn(
-          "z-10 flex h-8 w-2.5 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground/70 opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/block:opacity-100 active:cursor-grabbing pointer-coarse:hidden",
-          // A section's grip centers on its first row, which is 24px tall in compact sections.
-          props.inset === "section"
-            ? "start-0 top-2 group-has-[[data-thread-details-compact-rows]]/block:h-6"
-            : "-start-2 top-0",
+          "-start-3 top-0 z-10 flex h-8 w-2.5 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground/70 opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/block:opacity-100 active:cursor-grabbing pointer-coarse:hidden",
           isDragging && "opacity-100",
         )}
       >
