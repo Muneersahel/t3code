@@ -46,6 +46,9 @@ import {
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { ThreadGroupIcon } from "../ProjectFavicon";
+import { projectIconTintClassName } from "../../projectIconColors";
+import { TopicIconTile } from "./SidebarOverviewDetails";
+import { threadNeedsYou } from "./sidebarOverview.logic";
 import {
   animateSidebarLayoutChanges,
   resolveThreadLastVisitedAt,
@@ -265,6 +268,8 @@ export function SidebarThreadGroup(props: {
   tint: ProjectIconColor | undefined;
   /** Drawn when the group has no icon of its own. */
   fallbackIcon?: ReactNode;
+  /** Set in the overview, where the heading is a topic: the threads that run now. */
+  topicThreadsLive?: ReadonlySet<string> | undefined;
 }) {
   const gt = useGT();
   const { group, active, collapsed, members, id, section } = props.outline;
@@ -324,6 +329,16 @@ export function SidebarThreadGroup(props: {
     : null;
   const pullRequestCount = threadGroupPullRequestCount(members);
   const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
+  const live = props.topicThreadsLive;
+  const topicDot = !live
+    ? null
+    : members.some(threadNeedsYou)
+      ? { className: "bg-warning-foreground", label: gt`Needs you` }
+      : members.some((member) =>
+            live.has(scopedThreadKey(scopeThreadRef(member.environmentId, member.id))),
+          )
+        ? { className: "bg-info-foreground", label: gt({ context: "thread status" })`Working` }
+        : null;
   const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
     disabled: props.draggable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
@@ -351,7 +366,14 @@ export function SidebarThreadGroup(props: {
       ref={setNodeRef}
       // The gap above is padding: the drag preview sums row heights and ignores margins.
       className={cn(
-        "group/thread-group relative flex h-9 shrink-0 list-none items-center pt-1",
+        "group/thread-group relative flex h-9 shrink-0 list-none items-center",
+        !live && "pt-1",
+        props.tint &&
+          cn(
+            "isolate before:absolute before:inset-x-0 before:top-1 before:bottom-0 before:-z-10 before:rounded-t-md",
+            collapsed && "before:rounded-b-md",
+            projectIconTintClassName(props.tint),
+          ),
         dragging && "z-20 rounded-md bg-sidebar shadow-lg",
       )}
       style={{
@@ -388,16 +410,23 @@ export function SidebarThreadGroup(props: {
         className={cn(
           // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
           "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          active
+          live && "gap-2.5 ps-2.5 any-pointer-coarse:pe-2.5",
+          active || live
             ? "text-sidebar-foreground"
             : "text-sidebar-foreground/75 hover:text-sidebar-foreground",
         )}
       >
-        <ChevronDownIcon
-          className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
-        />
+        {live ? null : (
+          <ChevronDownIcon
+            className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
+          />
+        )}
         {group.icon ? (
-          <ThreadGroupIcon icon={group.icon} className="size-4 shrink-0" />
+          live ? (
+            <TopicIconTile icon={group.icon} />
+          ) : (
+            <ThreadGroupIcon icon={group.icon} className="size-4 shrink-0" />
+          )
         ) : (
           props.fallbackIcon
         )}
@@ -426,7 +455,12 @@ export function SidebarThreadGroup(props: {
             <SnoozeWakeLabel snoozedUntil={sharedWake} />
           </span>
         ) : null}
-        {pullRequestCount > 0 ? (
+        {topicDot ? (
+          <span className={cn("size-1.5 shrink-0 rounded-full", topicDot.className)}>
+            <span className="sr-only">{topicDot.label}</span>
+          </span>
+        ) : null}
+        {pullRequestCount > 0 && !live ? (
           <span className="flex shrink-0 items-center gap-0.5 text-xs font-normal text-secondary-label tabular-nums">
             <PullRequestGlyph.pullRequest aria-hidden className="size-3" />
             <span aria-hidden>{pullRequestLabel}</span>
@@ -439,7 +473,7 @@ export function SidebarThreadGroup(props: {
             menuOpen && "not-any-pointer-coarse:opacity-0",
           )}
         >
-          {status ? (
+          {status && !live ? (
             <>
               <TopStatusIcon
                 icon={status.icon}
@@ -454,6 +488,11 @@ export function SidebarThreadGroup(props: {
             </>
           )}
         </span>
+        {live ? (
+          <ChevronDownIcon
+            className={cn("size-3.5 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
+          />
+        ) : null}
       </button>
       <Menu
         open={menuOpen}
@@ -470,6 +509,7 @@ export function SidebarThreadGroup(props: {
           className={cn(
             "absolute top-1 right-0.5 bottom-0 flex items-center opacity-0 group-any-hover/thread-group:opacity-100 has-[:focus-visible]:opacity-100 any-pointer-coarse:opacity-100 sm:right-1",
             menuOpen && "opacity-100",
+            live && "top-0 right-6.5 sm:right-6.5",
           )}
         >
           <MenuTrigger

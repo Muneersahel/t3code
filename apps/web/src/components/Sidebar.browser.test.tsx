@@ -56,7 +56,7 @@ import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
-import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
+import { ShortcutThreadRow, SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
 import { SidebarProvider } from "./ui/sidebar";
 
@@ -294,7 +294,7 @@ describe("sidebar numbered jumps", () => {
     stack.defer(() => useComposerDraftStore.setState(initial, true));
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     const web = project("web");
     vi.mocked(useProjects).mockReturnValue([web]);
@@ -398,7 +398,11 @@ describe("sidebar render isolation", () => {
       </SidebarProvider>,
     );
     await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
-    const rowRenders = () => vi.mocked(SortableThreadRow).mock.calls.length;
+    const renderedRows = () => [
+      ...vi.mocked(ShortcutThreadRow).mock.calls,
+      ...vi.mocked(SortableThreadRow).mock.calls,
+    ];
+    const rowRenders = () => renderedRows().length;
 
     using _timers = fakeTimers();
     const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
@@ -413,21 +417,20 @@ describe("sidebar render isolation", () => {
       "thread rows re-rendered while opening the terminal with a quick Mod shortcut",
     ).toBe(0);
 
-    const jumpLabelsSince = (start: number) =>
-      vi
-        .mocked(SortableThreadRow)
-        .mock.calls.slice(start)
+    const jumpLabels = () =>
+      renderedRows()
         .map(([props]) => props.jumpLabel)
         .filter((label) => label !== null);
     const beforeHold = rowRenders();
     await userEvent.keyboard(`{${modifier}>}`);
     await act(() => vi.advanceTimersByTime(THREAD_JUMP_HINT_SHOW_DELAY_MS));
-    expect(jumpLabelsSince(beforeHold), "holding Mod showed no jump hints").toHaveLength(2);
-    expect(rowRenders() - beforeHold, "rows without a jump hint re-rendered").toBe(2);
+    const labels = jumpLabels().length;
+    expect(labels, "holding Mod showed no jump hints").toBeGreaterThan(0);
+    expect(rowRenders() - beforeHold, "rows without a jump hint re-rendered").toBe(labels);
     const beforeRelease = rowRenders();
     await userEvent.keyboard(`{/${modifier}}`);
     expect(rowRenders()).toBeGreaterThan(beforeRelease);
-    expect(jumpLabelsSince(beforeRelease)).toEqual([]);
+    expect(jumpLabels()).toHaveLength(labels);
   });
 
   it("reuses the sorted Settled shelf while only an active thread changes", async () => {
@@ -973,6 +976,7 @@ describe("sidebar rename", () => {
     await using screen = await render(show(idle, other));
     const row = (thread: EnvironmentThreadShell) =>
       screen.container.querySelector<HTMLElement>(`[data-sidebar-row="local:${thread.id}"]`);
+    const heading = () => screen.container.textContent.match(/\d live/)?.[0];
     const title = screen.getByRole("textbox", { name: "Thread title" });
     const rename = async (thread: EnvironmentThreadShell) => {
       await vi.waitFor(() => expect(row(thread)).not.toBeNull());
@@ -988,9 +992,7 @@ describe("sidebar rename", () => {
     await expect.element(title).toHaveValue("Newer");
     expect(row(idle)!.closest("li")!.dataset.sidebarSection).toBe("active");
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() =>
-      expect(row(idle)!.closest("li")!.dataset.sidebarSection).toBe("working"),
-    );
+    await vi.waitFor(() => expect(heading()).toBe("1 live"));
 
     await rename(other);
     await screen.rerender(show(running, { ...other, archivedAt: "2026-01-02T00:00:00.000Z" }));
@@ -1042,10 +1044,7 @@ describe("sidebar settled pagination", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    const shelf = screen.container.querySelector<HTMLElement>(
-      '[data-sidebar-row="shelf:settled"]',
-    )!;
-    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    await screen.getByRole("button", { name: /^Settled/ }).click();
     const settledRows = () =>
       screen.container.querySelectorAll(
         '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
@@ -1098,10 +1097,7 @@ describe("sidebar settled pagination", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    const shelf = screen.container.querySelector<HTMLElement>(
-      '[data-sidebar-row="shelf:settled"]',
-    )!;
-    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    await screen.getByRole("button", { name: /^Settled/ }).click();
     const settledRows = () =>
       screen.container.querySelectorAll(
         '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
@@ -1138,10 +1134,7 @@ describe("sidebar settled placement", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    const shelf = () =>
-      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]');
-    await expect.poll(shelf).not.toBeNull();
-    if (shelf()!.getAttribute("aria-expanded") === "false") await act(() => shelf()!.click());
+    await screen.getByRole("button", { name: /^Settled/ }).click();
 
     await expect
       .poll(
@@ -1180,10 +1173,7 @@ describe("sidebar settled placement", () => {
     await using _restore = {
       [Symbol.asyncDispose]: async () => __setClientSettingsForTests(previousSettings),
     };
-    const shelf = () =>
-      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]');
-    await expect.poll(shelf).not.toBeNull();
-    if (shelf()!.getAttribute("aria-expanded") === "false") await act(() => shelf()!.click());
+    await screen.getByRole("button", { name: /^Settled/ }).click();
     const settledRow = () =>
       screen.container.querySelector<HTMLElement>(
         '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
@@ -1702,7 +1692,7 @@ describe("sidebar thread card layout", () => {
   });
 });
 
-it("lists what needs the user, work in progress or just finished, then topics by project", async () => {
+it("lists shortcuts to what needs the user and what ran last above the topics", async () => {
   await using _viewport = await useDesktopViewport();
   using stack = new DisposableStack();
   const previousSettings = getClientSettings();
@@ -1778,63 +1768,44 @@ it("lists what needs the user, work in progress or just finished, then topics by
   );
   await using screen = await render(sidebar());
 
-  await expect.element(screen.getByText("Release review")).toBeInTheDocument();
-  const text = screen.container.textContent;
-  const expected = [
-    "Needs you",
-    "asks",
-    "In progress",
-    "finished",
-    "grouped-working",
-    "Release review",
-    "Topics",
-    "grouped-idle",
-    "loose-idle",
-  ];
-  const positions = expected.map((part) => text.indexOf(part));
-  expect(positions).not.toContain(-1);
-  expect(positions).toEqual(positions.toSorted((a, b) => a - b));
+  const titles = (testId: string) =>
+    [...screen.container.querySelectorAll(`[data-testid="${testId}"]`)].map((row) =>
+      row.getAttribute("aria-label"),
+    );
+  const named = (...ids: string[]) => ids.map((id) => expect.stringMatching(new RegExp(`^${id}`)));
+  await expect
+    .poll(() => titles("sidebar-row-shortcut"))
+    .toEqual(named("asks", "grouped-working", "finished", "grouped-idle", "loose-idle"));
+  // Each thread keeps its row in the topic too.
+  expect(titles("sidebar-row-topic")).toHaveLength(5);
+  const working = screen.container.querySelector('[data-sidebar-row$=":grouped-working"]');
+  expect(working?.textContent).toContain("Helpers at work: 1");
   const headings = [...screen.container.querySelectorAll('[data-sidebar-row^="group:"]')];
-  expect(headings.map((heading) => heading.textContent)).toEqual([expect.stringMatching(/Shop2$/)]);
+  expect(headings.map((heading) => heading.textContent)).toEqual([
+    expect.stringMatching(/ShopNeeds you5$/),
+  ]);
 
-  // Opening the finished thread reads it. It stays put until another thread opens.
-  const open = (id: string) =>
-    vi.mocked(useThreadRouteTarget).mockReturnValue({
-      kind: "server",
-      threadRef: scopeThreadRef(shop.environmentId, ThreadId.make(id)),
-    });
-  const section = () =>
-    screen.container.querySelector<HTMLElement>('[data-thread-item="local:finished"]')?.dataset
-      .sidebarSection;
-  open("finished");
+  // Closing the topic leaves the open thread to its shortcut.
+  vi.mocked(useThreadRouteTarget).mockReturnValue({
+    kind: "server",
+    threadRef: scopeThreadRef(shop.environmentId, ThreadId.make("finished")),
+  });
   await screen.rerender(sidebar());
-  vi.mocked(useQuietThreadShells).mockReturnValue([
-    thread("grouped-idle", { group }),
-    { ...finished, lastVisitedAt: "2026-06-20T00:06:00.000Z" },
-  ]);
-  await screen.rerender(sidebar());
-  await expect.poll(section).toBe("working");
-  open("grouped-idle");
-  await screen.rerender(sidebar());
-  await expect.poll(section).toBe("active");
+  await userEvent.click(headings[0]!);
+  await expect.poll(() => titles("sidebar-row-topic")).toEqual([]);
+  expect(titles("sidebar-row-shortcut")).toContainEqual(expect.stringMatching(/^finished/));
 
-  // Finishing in front of the user reads it too, and must not move the row either.
+  // The Settled tab lists settled threads alone.
   vi.mocked(useQuietThreadShells).mockReturnValue([
-    thread("grouped-idle", { group }),
-    { ...finished, ...running("d") },
-  ]);
-  open("finished");
-  await screen.rerender(sidebar());
-  await expect.poll(section).toBe("working");
-  vi.mocked(useQuietThreadShells).mockReturnValue([
-    thread("grouped-idle", { group }),
-    { ...finished, lastVisitedAt: "2026-06-20T00:06:00.000Z" },
+    finished,
+    thread("done", { settledOverride: "settled", settledAt: "2026-06-20T00:06:00.000Z" }),
   ]);
   await screen.rerender(sidebar());
-  expect(section()).toBe("working");
-  open("grouped-idle");
-  await screen.rerender(sidebar());
-  await expect.poll(section).toBe("active");
+  await screen.getByRole("button", { name: /^Settled/ }).click();
+  await expect.element(screen.getByText("done", { exact: true })).toBeInTheDocument();
+  expect(titles("sidebar-row-shortcut")).toEqual([]);
+  await screen.getByRole("button", { name: /^Open/ }).click();
+  await expect.poll(() => titles("sidebar-row-shortcut")).toEqual(named("finished"));
 });
 
 it("lists drafts as plain lines above the topics and unfolds a long topic", async () => {
@@ -1867,7 +1838,8 @@ it("lists drafts as plain lines above the topics and unfolds a long topic", asyn
   );
   await expect.element(screen.getByText("Where to start", { exact: true })).toBeInTheDocument();
   const text = screen.container.textContent;
-  expect(text.indexOf("Drafts")).toBeLessThan(text.indexOf("Topics"));
+  expect(text.indexOf("Working")).toBeLessThan(text.indexOf("Drafts"));
+  expect(text.indexOf("Drafts")).toBeLessThan(text.indexOf("shop"));
   const rows = () => screen.container.querySelectorAll("[data-thread-item]").length;
   expect(rows()).toBe(4);
   await screen.getByRole("button", { name: "Show 3 more" }).click();
@@ -2063,7 +2035,7 @@ describe("sidebar thread project name", () => {
 
     await expect.element(screen.getByText("Thread 0").first()).toBeVisible();
     await expect
-      .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
+      .element(screen.getByRole("button", { name: "Thread 0, storefront" }).first())
       .toBeInTheDocument();
   });
 });

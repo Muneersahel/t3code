@@ -1,4 +1,5 @@
-import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { GitRefName, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -8,8 +9,10 @@ import {
   foldedTopicThreads,
   isProjectTopic,
   latestFirstInTopics,
+  overviewShortcuts,
   storedThread,
   storedThreadGroup,
+  threadPullRequestNeed,
   withProjectTopics,
 } from "./sidebarOverview.logic";
 
@@ -128,4 +131,84 @@ it("folds a long topic to its pinned, latest and open threads", () => {
   expect(ids("oldest")).toEqual(["day-2", "day-3"]);
   // Two rows would fold, one of them open: the button would save nothing.
   expect(foldedTopicThreads(members.slice(0, 7), "oldest").size).toBe(0);
+});
+
+describe("overview shortcuts", () => {
+  type Snapshot = NonNullable<ThreadPullRequestLink["snapshot"]>;
+  const pullRequest = (snapshot: Partial<Snapshot>): ThreadPullRequestLink => ({
+    host: "github.com",
+    repository: "shop/app",
+    number: 1,
+    url: "https://github.com/shop/app/pull/1",
+    source: "created",
+    linkedAt: "2026-01-01T00:00:00.000Z",
+    stack: null,
+    snapshot: {
+      state: "open",
+      title: "Change",
+      headBranch: GitRefName.make("change"),
+      baseBranch: GitRefName.make("main"),
+      isDraft: false,
+      updatedAt: null,
+      syncedAt: "2026-01-01T00:00:00.000Z",
+      mergeability: "mergeable",
+      ...snapshot,
+    },
+  });
+  const needOf = (...snapshots: ReadonlyArray<Partial<Snapshot>>) =>
+    threadPullRequestNeed(makeThreadFixture({ pullRequests: snapshots.map(pullRequest) }));
+
+  it.each([
+    ["merge", { checksState: "passing" }],
+    // A repository without checks reports none.
+    ["merge", { checksState: null }],
+    ["conflict", { mergeability: "conflicting" }],
+    ["checks", { checksState: "failing" }],
+    ["open", { checksState: "pending" }],
+    ["open", { mergeability: "unknown" }],
+    ["open", { reviewDecision: "review-required" }],
+    ["open", { isDraft: true, mergeability: "conflicting" }],
+    [null, { state: "merged" }],
+  ] as const)("reads %s from %o", (need, snapshot) => {
+    expect(needOf(snapshot)).toBe(need);
+  });
+
+  it("shows the most pressing pull request, and waits while the agent works or asks", () => {
+    expect(needOf({}, { mergeability: "conflicting" })).toBe("conflict");
+    expect(
+      threadPullRequestNeed(
+        makeThreadFixture({ pullRequests: [pullRequest({})], hasPendingUserInput: true }),
+      ),
+    ).toBe("open");
+  });
+
+  it("lists what needs the user, then what runs, then the four latest and any unread", () => {
+    const thread = (id: string, day: number, overrides = {}) =>
+      makeThreadFixture({
+        id: ThreadId.make(id),
+        latestUserMessageAt: `2026-01-0${day}T00:00:00.000Z`,
+        ...overrides,
+      });
+    const threads = [
+      thread("held", 1),
+      ...[2, 3, 4, 5, 6].map((day) => thread(`day-${day}`, day)),
+      thread("runs", 1),
+      thread("asks", 1, { hasPendingUserInput: true }),
+      thread("ready", 1, { pullRequests: [pullRequest({})] }),
+    ];
+    const lists = (heldId: string | null) => {
+      const { needsYou, live, recent } = overviewShortcuts(
+        threads,
+        ({ id }) => id === "runs" || id === "asks",
+        ({ id }) => id === heldId,
+      );
+      return [needsYou, live, recent].map((list) => list.map(({ id }) => id));
+    };
+    expect(lists(null)).toEqual([
+      ["asks", "ready"],
+      ["runs"],
+      ["day-6", "day-5", "day-4", "day-3"],
+    ]);
+    expect(lists("held")[2]).toEqual(["day-6", "day-5", "day-4", "held"]);
+  });
 });

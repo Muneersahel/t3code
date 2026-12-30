@@ -8,28 +8,68 @@ import {
 import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell, ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as DateTime from "effect/DateTime";
 
 import type { SidebarThreadSummary } from "../../types";
 
-const NEEDS_YOU = new Set(["approval", "input", "action", "request", "failed", "limited"]);
+const ASKS = new Set(["approval", "input", "action", "request", "failed", "limited"]);
 
-export function threadNeedsYou(thread: SidebarThreadSummary): boolean {
-  return NEEDS_YOU.has(resolveThreadListRowStatus(thread));
+/** What an open pull request waits for. "open" waits for nothing the user can do yet. */
+export type PullRequestNeed = "conflict" | "checks" | "merge" | "open";
+
+const PULL_REQUEST_NEEDS: readonly PullRequestNeed[] = ["conflict", "checks", "merge", "open"];
+
+function linkNeed({ snapshot, watch }: ThreadPullRequestLink): PullRequestNeed {
+  // The agent acts on a pull request it watches.
+  if (!snapshot || snapshot.isDraft || watch) return "open";
+  if (snapshot.mergeability === "conflicting") return "conflict";
+  if (snapshot.checksState === "failing") return "checks";
+  return snapshot.mergeability === "mergeable" &&
+    snapshot.checksState !== "pending" &&
+    snapshot.reviewDecision !== "changes-requested" &&
+    snapshot.reviewDecision !== "review-required"
+    ? "merge"
+    : "open";
 }
 
-export type OverviewGroup = "needs-you" | "in-progress";
+/** The most pressing need of the thread's open pull requests, or null when none is open. */
+export function threadPullRequestNeed(thread: SidebarThreadSummary): PullRequestNeed | null {
+  const needs = new Set(
+    (thread.pullRequests ?? [])
+      .filter((link) => link.source !== "stack-dismissed" && link.snapshot?.state === "open")
+      .map(linkNeed),
+  );
+  const need = PULL_REQUEST_NEEDS.find((candidate) => needs.has(candidate)) ?? null;
+  // Until the agent stops, the pull request is still its work.
+  return need !== null && resolveThreadListRowStatus(thread) !== "ready" ? "open" : need;
+}
 
-/** Where a thread lists above the topics. Null when nothing about it is current. */
-export function overviewGroup(
-  thread: SidebarThreadSummary,
-  working: boolean,
-  /** The open thread, which was in progress when it was opened or since. */
-  held: boolean,
-): OverviewGroup | null {
-  if (threadNeedsYou(thread)) return "needs-you";
+export function threadNeedsYou(thread: SidebarThreadSummary): boolean {
+  if (ASKS.has(resolveThreadListRowStatus(thread))) return true;
+  const need = threadPullRequestNeed(thread);
+  return need !== null && need !== "open";
+}
+
+const RECENT_THREADS = 4;
+
+/** The shortcuts above the topics: what needs the user, what runs, and what ran last. */
+export function overviewShortcuts<T extends SidebarThreadSummary>(
+  threads: readonly T[],
+  isWorking: (thread: T) => boolean,
+  /** The open thread, which had a shortcut when it was opened or since. */
+  isHeld: (thread: T) => boolean,
+) {
+  const needsYou: T[] = [];
+  const live: T[] = [];
+  const rest: T[] = [];
+  for (const thread of threads)
+    (threadNeedsYou(thread) ? needsYou : isWorking(thread) ? live : rest).push(thread);
+  rest.sort((left, right) => lastActive(right) - lastActive(left));
   // A finished thread keeps its place until the user has opened it.
-  return working || held || hasUnseenCompletion(thread) ? "in-progress" : null;
+  const kept = new Set(rest.filter((thread) => isHeld(thread) || hasUnseenCompletion(thread)));
+  for (const thread of rest) if (kept.size < RECENT_THREADS) kept.add(thread);
+  return { needsYou, live, recent: rest.filter((thread) => kept.has(thread)) };
 }
 
 export function isOpenThread(thread: SidebarThreadSummary, now: string): boolean {
