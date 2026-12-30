@@ -154,6 +154,7 @@ import { threadLinkOrigins } from "./MarkdownThreadLink";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
+  WorkGroupImagesLine,
   WorkGroupSection,
   WorkingTimelineRow,
   WorkDisclosure,
@@ -161,7 +162,6 @@ import {
   LiveWorkEntryTimelineRow,
   WorkGroupToggleTimelineRow,
 } from "./TimelineWorkGroupRows";
-import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { UserMessageRow } from "./TimelineUserMessageRow";
 import {
   AssistantTimelineRow,
@@ -2235,8 +2235,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "html-render" ||
                   row.kind === "sent-message" ||
                   row.kind === "home-widget" ||
-                  row.kind === "mcp-app" ||
-                  row.kind === "viewed-images"
+                  row.kind === "mcp-app"
                 ? "pb-2"
                 : "pb-4",
         (row.kind === "message" && row.message.role === "assistant") ||
@@ -2262,17 +2261,19 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                 : "standalone"
           }
         >
-          {row.kind === "work" ? (
-            <WorkGroupSection
-              anchorKey={row.id}
-              groupedEntries={row.groupedEntries}
-              isExpandedToolGroup={row.isExpandedToolGroup}
-              displayLabel={row.displayLabel}
-            />
-          ) : null}
-          {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
-          {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
-          {row.kind === "thinking" ? <ThinkingTimelineRow row={row} /> : null}
+          <WorkGroupImagesLine images={row.images}>
+            {row.kind === "work" ? (
+              <WorkGroupSection
+                anchorKey={row.id}
+                groupedEntries={row.groupedEntries}
+                isExpandedToolGroup={row.isExpandedToolGroup}
+                displayLabel={row.displayLabel}
+              />
+            ) : null}
+            {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
+            {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
+            {row.kind === "thinking" ? <ThinkingTimelineRow row={row} /> : null}
+          </WorkGroupImagesLine>
         </WorkLogBlock>
       ) : null}
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
@@ -2287,7 +2288,6 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
       {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
       {row.kind === "home-widget" ? <HomeWidgetTimelineRow /> : null}
-      {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
       {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}

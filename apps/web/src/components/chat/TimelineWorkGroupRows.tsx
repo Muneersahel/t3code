@@ -10,6 +10,7 @@ import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import {
   liveThoughtLine,
   resolveViewedImageAsset,
+  type ViewedImage,
   workEntriesViewedImagePaths,
 } from "@t3tools/client-runtime/work-log/presentation";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
@@ -139,16 +140,13 @@ const groupedWorkEntryHeight = 28;
 const workGroupOverflowAllowance = 2 * groupedWorkEntryHeight;
 const workGroupOverflowAllowanceVar = "--work-group-overflow-allowance";
 
-// The thumbnail strip below the group is its own virtualized row, so the gallery an expanded
-// entry opens is built from the same entries rather than from the strip's mounted images.
-function useWorkGroupViewedImages(
-  groupedEntries: ReadonlyArray<TimelineWorkEntry>,
-): ReadonlyArray<WorkGroupViewedImage> {
+/** The images at `paths`, as the image viewer takes them. */
+function useViewedImageItems(paths: readonly string[]): ReadonlyArray<WorkGroupViewedImage> {
   const { threadRef, workspaceRoot, activeThreadEnvironmentId } = use(TimelineRowCtx);
   const gt = useGT();
   const fallbackName = gt({ context: "fallback name of an image without alt text" })`image`;
   const viewed = threadRef
-    ? workEntriesViewedImagePaths(groupedEntries).flatMap((path) => {
+    ? paths.flatMap((path) => {
         const asset = resolveViewedImageAsset(path, {
           threadId: threadRef.threadId,
           workspaceRoot,
@@ -182,6 +180,65 @@ function useWorkGroupViewedImages(
       },
     };
   });
+}
+
+const PREVIEWED_IMAGES = 4;
+
+/** An activity line that ends with small previews of the images the agent opened. */
+export function WorkGroupImagesLine(props: {
+  images: ReadonlyArray<ViewedImage> | undefined;
+  children: ReactNode;
+}) {
+  if (!props.images) return props.children;
+  return (
+    <div className="flex items-center gap-3">
+      <div className="min-w-0 flex-1">{props.children}</div>
+      <WorkGroupThumbnails images={props.images} />
+    </div>
+  );
+}
+
+function WorkGroupThumbnails({ images }: { images: ReadonlyArray<ViewedImage> }) {
+  const gt = useGT();
+  const { onImageExpand } = use(TimelineRowCtx);
+  // A running Read may name a file that does not exist yet, so only a placeholder stands for it.
+  const ready = useViewedImageItems(
+    images.filter((image) => !image.pending).map((image) => image.path),
+  );
+  const itemByPath = new Map(ready.map(({ path, item }) => [path, item]));
+  const gallery = ready.flatMap(({ item }) => (item ? [item] : []));
+  const hidden = images.length - PREVIEWED_IMAGES;
+  return (
+    <div className="flex shrink-0 items-center gap-1" data-work-group-thumbnails>
+      {images.slice(0, PREVIEWED_IMAGES).map(({ path }) => {
+        const item = itemByPath.get(path);
+        return item ? (
+          <button
+            key={path}
+            type="button"
+            aria-label={gt`Preview ${{ name: item.name }}`}
+            onClick={() => onImageExpand({ images: gallery, index: gallery.indexOf(item) })}
+            className="h-5.5 w-9 cursor-pointer overflow-hidden rounded-sm bg-muted outline-none hover:opacity-80 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          >
+            <img
+              src={item.src ?? undefined}
+              alt=""
+              loading="lazy"
+              className="size-full object-cover"
+              onError={(event) => {
+                event.currentTarget.hidden = true;
+              }}
+            />
+          </button>
+        ) : (
+          <span key={path} aria-hidden className="h-5.5 w-9 rounded-sm bg-muted" />
+        );
+      })}
+      {hidden > 0 ? (
+        <span className="ps-0.5 text-xs text-muted-foreground tabular-nums">+{hidden}</span>
+      ) : null}
+    </div>
+  );
 }
 
 function ExpandedWorkGroupEntries({
@@ -222,7 +279,7 @@ function ExpandedWorkGroupEntries({
     });
   }
 
-  const viewedImages = useWorkGroupViewedImages(groupedEntries);
+  const viewedImages = useViewedImageItems(workEntriesViewedImagePaths(groupedEntries));
   const groupView = {
     state: viewState,
     viewedImages,

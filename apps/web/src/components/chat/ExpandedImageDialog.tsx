@@ -229,7 +229,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   // A save cannot be cancelled. Its own watcher takes that Back, so drawing watches again if it fails.
   useCloseOnBack(editStatus.saving, () => {});
 
-  const navigateImage = (direction: -1 | 1) => {
+  const navigateImage = (direction: number) => {
     if (editing) {
       if (editStatus.dirty) return;
       exitEdit();
@@ -479,6 +479,29 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 }
               />
             )}
+            {imageCount > 1 ? (
+              <div
+                role="group"
+                aria-label={gt`Media in this preview`}
+                className={cn(
+                  "mt-3 flex max-w-full gap-1 overflow-x-auto rounded-lg bg-white/8 p-1",
+                  editing && "invisible",
+                )}
+              >
+                {preview.images.map((image, position) => (
+                  <button
+                    // oxlint-disable-next-line react/no-array-index-key -- An image can appear twice in one gallery, which never reorders.
+                    key={`${position}:${image.name}`}
+                    type="button"
+                    aria-current={position === index || undefined}
+                    onClick={() => navigateImage(position - index)}
+                    className="max-w-48 shrink-0 cursor-pointer truncate rounded-md px-2.5 py-1 text-xs text-white/65 outline-none hover:text-white focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-current:bg-white/16 aria-current:text-white"
+                  >
+                    {image.name}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         </MediaActions>
         {imageCount > 1 && (

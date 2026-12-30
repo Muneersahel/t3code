@@ -55,7 +55,7 @@ import {
   type PendingApproval,
   deriveTimelineEntriesFromVisibleTurnItems,
 } from "../../session-logic";
-import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
+import { WorkGroupImagesLine } from "./TimelineWorkGroupRows";
 import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
@@ -2234,17 +2234,14 @@ describe("MessagesTimeline attachments", () => {
           } as never
         }
       >
-        <ViewedImagesTimelineRow
-          row={{
-            kind: "viewed-images",
-            id: "viewed",
-            createdAt: CREATED_AT,
-            images: ["/repo/first.png", "/repo/second.png", "/repo/third.png"].map((path) => ({
-              path,
-              pending: false,
-            })),
-          }}
-        />
+        <WorkGroupImagesLine
+          images={["/repo/first.png", "/repo/second.png", "/repo/third.png"].map((path) => ({
+            path,
+            pending: false,
+          }))}
+        >
+          Read 3 images
+        </WorkGroupImagesLine>
       </TimelineRowCtx>,
     );
     await screen.getByRole("button", { name: "Preview second.png" }).click();
