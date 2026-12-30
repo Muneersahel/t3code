@@ -114,3 +114,54 @@ export function searchSlashCommandItems(
 
   return ranked.map((entry) => entry.item);
 }
+
+export type SlashMenuGroup = "skills" | "commands";
+
+const GROUP_PREVIEW_COUNT = 4;
+const FIRST_COMMANDS = ["model", "clear", "compact", "side"];
+
+const commandName = (item: SlashSearchItem) =>
+  item.type === "slash-command" ? item.command : item.type === "skill" ? "" : item.command.name;
+
+/**
+ * The menu before anything is typed: a few skills and commands, each group with a row that opens
+ * the rest. Recently used ones come first. An opened group lists alone.
+ */
+export function groupSlashMenuItems(
+  items: ReadonlyArray<SlashSearchItem>,
+  recentIds: readonly string[],
+  opened: SlashMenuGroup | null,
+  labels: Readonly<Record<SlashMenuGroup, { readonly heading: string; readonly all: string }>>,
+): ComposerCommandItem[] {
+  const recency = (item: SlashSearchItem) => {
+    const index = recentIds.indexOf(item.id);
+    return index === -1 ? recentIds.length : index;
+  };
+  const place = (item: SlashSearchItem) => {
+    const index = FIRST_COMMANDS.indexOf(commandName(item));
+    return index === -1 ? FIRST_COMMANDS.length : index;
+  };
+  const groups = {
+    skills: items.filter((item) => item.type === "skill"),
+    commands: items.filter((item) => item.type !== "skill"),
+  };
+  return (["skills", "commands"] as const).flatMap((group): ComposerCommandItem[] => {
+    if (opened !== null && opened !== group) return [];
+    const sorted = groups[group].toSorted(
+      (left, right) => recency(left) - recency(right) || place(left) - place(right),
+    );
+    // One hidden item would take no less room than the row that shows it.
+    const folds = opened === null && sorted.length > GROUP_PREVIEW_COUNT + 1;
+    const { heading, all } = labels[group];
+    return [
+      ...(folds ? sorted.slice(0, GROUP_PREVIEW_COUNT) : sorted).map((item, index) => ({
+        ...item,
+        grouped: true,
+        ...(index === 0 ? { heading } : {}),
+      })),
+      ...(folds
+        ? [{ id: `more:${group}`, type: "more" as const, group, label: all, description: "" }]
+        : []),
+    ];
+  });
+}

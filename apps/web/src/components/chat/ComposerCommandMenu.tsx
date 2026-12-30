@@ -12,6 +12,7 @@ import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/
 import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts/server";
 import {
   BlocksIcon,
+  ChevronRightIcon,
   FolderIcon,
   MessagesSquareIcon,
   PackageIcon,
@@ -46,14 +47,24 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
-import {
-  type ComposerMenuHighlight,
-  resolveComposerMenuActiveItemId,
-  useComposerMenuActiveItemId,
-} from "./composerMenuHighlight";
+import type { SlashMenuGroup } from "./composerSlashCommandSearch";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
-export type ComposerCommandItem =
+export type ComposerCommandItem = ComposerCommandItemKind & {
+  /** Lists under a heading, which already says what kind of item it is. */
+  grouped?: boolean;
+  /** The heading above the first item of a group. */
+  heading?: string;
+};
+
+type ComposerCommandItemKind =
+  | {
+      id: string;
+      type: "more";
+      group: SlashMenuGroup;
+      label: string;
+      description: string;
+    }
   | {
       id: string;
       type: "path";
@@ -302,7 +313,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
               props.triggerKind ? m(LISTBOX_LABEL_BY_TRIGGER[props.triggerKind]) : undefined
             }
             className="min-h-0 scroll-pb-6"
-            scrollAreaClassName="max-h-72"
+            scrollAreaClassName={props.items[0]?.heading ? "max-h-96" : "max-h-72"}
           >
             <CommandGroup
               ref={
@@ -405,7 +416,22 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
     if (props.isActive && row) queueMicrotask(() => onHighlighted(props.item.id, row));
   }, [props.isActive, props.item.id]);
 
-  return (
+  const descriptionRef = useRef<HTMLSpanElement>(null);
+  const [descriptionTruncated, setDescriptionTruncated] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the rendered description so only cut-off text gets a tooltip
+  useLayoutEffect(() => {
+    const description = descriptionRef.current;
+    if (!props.isActive || !description) {
+      setDescriptionTruncated(false);
+      return;
+    }
+    const measure = () =>
+      setDescriptionTruncated(description.scrollWidth > description.clientWidth);
+    measure();
+    return observeResize(description, measure);
+  }, [props.isActive]);
+
+  const row = (
     <CommandItem
       ref={rowRef}
       render={<div id={props.optionId} />}
@@ -468,17 +494,41 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         />
       ) : null}
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">
+        <span
+          className={cn(
+            "min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium",
+            props.item.type === "more" && "text-secondary-label",
+          )}
+        >
           {isSlashSkill ? (
             <>
-              <span className="text-secondary-label">/skill:</span>
+              {props.item.grouped ? null : <span className="text-secondary-label">/skill:</span>}
               {formatProviderSkillDisplayName(isSlashSkill)}
             </>
           ) : (
             props.item.label
           )}
         </span>
-        <ItemDescription item={props.item} isActive={props.isActive} />
+        <Tooltip open={descriptionTruncated && !props.descriptionDismissed}>
+          <TooltipTrigger
+            tabIndex={-1}
+            render={
+              <span
+                ref={descriptionRef}
+                dir={props.item.type === "path" ? "ltr" : "auto"}
+                className="min-w-0 flex-1 truncate text-left text-secondary-label text-xs"
+              />
+            }
+          >
+            {props.item.description}
+          </TooltipTrigger>
+          <TooltipPopup dir={props.item.type === "path" ? "ltr" : undefined}>
+            {props.item.description}
+          </TooltipPopup>
+        </Tooltip>
+        {props.item.type === "more" ? (
+          <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-secondary-label" />
+        ) : null}
         {skillSourceKind ? (
           <SkillSourceBadge
             kind={skillSourceKind}
@@ -487,6 +537,18 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         ) : null}
       </span>
     </CommandItem>
+  );
+  if (!props.item.heading) return row;
+  return (
+    <>
+      <div
+        role="presentation"
+        className="px-2 pt-2 pb-1 text-2xs font-medium text-secondary-label not-first:mt-1.5 not-first:border-t not-first:border-border not-first:pt-3"
+      >
+        {props.item.heading}
+      </div>
+      {row}
+    </>
   );
 });
 

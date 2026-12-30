@@ -1637,6 +1637,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     settledTrigger: settledComposerTrigger,
     isLoading: isComposerMenuLoading,
     emptyState: composerMenuEmptyState,
+    openSlashGroup,
+    rememberSlashItem,
   } = useComposerMenuItems({
     composerTrigger,
     environmentId,
@@ -2761,6 +2763,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
+    if (item.type === "more") {
+      openSlashGroup(item.group);
+      return;
+    }
+    if (trigger.kind === "slash-command") rememberSlashItem(item.id);
     if (item.type === "path") {
       if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
       const replacement = `${serializeComposerFileLink(item.path)} `;

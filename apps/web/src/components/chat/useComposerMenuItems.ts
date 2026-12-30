@@ -14,7 +14,9 @@ import {
   settleComposerSearch,
 } from "@t3tools/client-runtime/composer-editor/trigger-continuation";
 import { useAtomValue } from "@effect/atom-react";
+import * as Schema from "effect/Schema";
 import { useState } from "react";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { PullRequestListInput } from "@t3tools/contracts/pullRequest";
@@ -53,8 +55,10 @@ import { matchComposerModelItems } from "./composerModelMentions";
 import type { ModelEsque } from "./providerIconUtils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
+  groupSlashMenuItems,
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
+  type SlashMenuGroup,
 } from "./composerSlashCommandSearch";
 import { threadOpens } from "~/state/threadOpens";
 
@@ -67,7 +71,14 @@ const SIDE_COMMAND_DESCRIPTION = msg("Ask a side question in a new side chat");
 const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
 const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
 const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
+const SKILLS_HEADING = msg("Skills");
+const ALL_SKILLS = msg("All skills");
+const COMMANDS_HEADING = msg("Commands");
+const ALL_COMMANDS = msg("All commands");
 const WRAPPED_COMMAND_DESCRIPTION = msg("Open your T3 Code Wrapped 2026");
+const NO_RECENT_ITEMS: readonly string[] = [];
+const RecentItems = Schema.Array(Schema.String);
+const MAX_RECENT_ITEMS = 20;
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
 
@@ -127,6 +138,16 @@ export function useComposerMenuItems({
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
   const composerTriggerKind = composerTrigger?.kind ?? null;
+  const [recentSlashItems, setRecentSlashItems] = useLocalStorage(
+    "t3code:composer:recent-slash-items",
+    NO_RECENT_ITEMS,
+    RecentItems,
+  );
+  // The group whose "All" row was chosen, until the menu closes or a search starts.
+  const [openedSlashGroup, setOpenedSlashGroup] = useState<SlashMenuGroup | null>(null);
+  const listsSlashGroups =
+    composerTrigger?.kind === "slash-command" && composerTrigger.query.trim() === "";
+  if (!listsSlashGroups && openedSlashGroup !== null) setOpenedSlashGroup(null);
   const pathTriggerQuery =
     composerTrigger?.kind === "path" ? composerSearchQuery(composerTrigger) : "";
   const pullRequestTriggerQuery =
@@ -389,7 +410,13 @@ export function useComposerMenuItems({
         [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],
         slashCommandAtPromptStart,
       );
-      return dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));
+      const found = dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));
+      return query === ""
+        ? groupSlashMenuItems(found, recentSlashItems, openedSlashGroup, {
+            skills: { heading: messages(SKILLS_HEADING), all: messages(ALL_SKILLS) },
+            commands: { heading: messages(COMMANDS_HEADING), all: messages(ALL_COMMANDS) },
+          })
+        : found;
     }
     if (composerTrigger.kind === "skill") {
       return searchProviderSkills(selectedProviderSkills, composerTrigger.query).map((skill) => ({
@@ -514,5 +541,15 @@ export function useComposerMenuItems({
       : gt`No matching command.`;
   })();
 
-  return { items, settledTrigger, isLoading, emptyState };
+  return {
+    items,
+    settledTrigger,
+    isLoading,
+    emptyState,
+    openSlashGroup: setOpenedSlashGroup,
+    rememberSlashItem: (id: string) =>
+      setRecentSlashItems((ids) =>
+        [id, ...ids.filter((other) => other !== id)].slice(0, MAX_RECENT_ITEMS),
+      ),
+  };
 }
