@@ -1808,6 +1808,42 @@ it("lists shortcuts to what needs the user and what ran last above the topics", 
   await expect.poll(() => titles("sidebar-row-shortcut")).toEqual(named("finished"));
 });
 
+it("lists snoozed threads straight under Snoozed, the next to wake first", async () => {
+  await using _viewport = await useDesktopViewport();
+  using stack = new DisposableStack();
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  const shop = project("shop");
+  const snoozed = (index: number, day: number, group: { id: string; name: string } | null) => ({
+    ...threadShell(shop.id, index),
+    group,
+    snoozedAt: "2026-01-01T00:00:00.000Z",
+    snoozedUntil: `2999-01-0${day}T00:00:00.000Z`,
+  });
+  const group = { id: "shop-group", name: "Shop" };
+  vi.mocked(useProjects).mockReturnValue([shop]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    snoozed(1, 3, group),
+    snoozed(2, 1, group),
+    snoozed(3, 2, null),
+  ]);
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const shelf = screen.getByTestId("sidebar-snoozed-shelf-toggle");
+  await expect.element(shelf).toBeInTheDocument();
+  if (shelf.element().getAttribute("aria-expanded") === "false") await shelf.click();
+  const rows = () =>
+    [
+      ...screen.container.querySelectorAll<HTMLElement>('[data-sidebar-parent="shelf:snoozed"]'),
+    ].map((row) => row.dataset.sidebarRow);
+  await expect.poll(rows).toEqual(["local:thread-2", "local:thread-3", "local:thread-1"]);
+});
+
 it("lists drafts as plain lines above the topics and unfolds a long topic", async () => {
   await using _viewport = await useDesktopViewport();
   using stack = new DisposableStack();
@@ -1851,6 +1887,12 @@ it("lists drafts as plain lines above the topics and unfolds a long topic", asyn
 describe("sidebar thread group collapse", () => {
   // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
   it("expands a group in Snoozed without collapsing it in Active", async () => {
+    // The overview lists snoozed threads without their groups.
+    const previousSettings = getClientSettings();
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    await using _settings = {
+      [Symbol.asyncDispose]: async () => __setClientSettingsForTests(previousSettings),
+    };
     using stack = new DisposableStack();
     for (const key of ["t3code:sidebar:collapsed-groups", "t3code:sidebar:snoozed-expanded"]) {
       const previous = window.localStorage.getItem(key);

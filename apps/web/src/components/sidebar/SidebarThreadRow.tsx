@@ -985,6 +985,15 @@ function OverviewStatus(props: {
   );
 }
 
+/** The line from the topic's icon, or from the row above, to a row's title. */
+const topicLineClassName = (first: boolean | undefined) =>
+  cn(
+    "before:pointer-events-none before:absolute before:left-5 before:z-10 before:w-2.5 before:rounded-bl-md before:border-b before:border-l before:border-sidebar-foreground/20",
+    first ? "before:-top-1 before:h-5.25" : "before:-top-4.5 before:h-8.75",
+  );
+/** Lines the title up with the topic's name. */
+const TOPIC_ROW_CLASS_NAME = "ml-8 h-8.5 w-auto pr-2.5 pl-2";
+
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
@@ -992,7 +1001,9 @@ type SidebarThreadRowProps = {
   // "outline" is a row under a thread group.
   // "overview" is one line: a shortcut above the topics, or a thread under one.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline" | "overview";
-  /** Overview rows: the connector line starts at the topic. */
+  /** A snoozed or settled row in the overview, drawn to line up with the topics. */
+  besideTopics?: boolean | undefined;
+  /** Rows under a topic: the connector line starts at the topic. */
   firstInGroup?: boolean | undefined;
   /** Overview rows: the icon of the thread's topic, when it has its own. */
   topicIcon?: ThreadGroup["icon"] | undefined;
@@ -2033,6 +2044,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
     const inFolder = variant === "folder" || multiline;
+    const underTopic = props.besideTopics === true && inFolder;
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
@@ -2062,7 +2074,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none",
-          !outline && skipOffscreenClassName,
+          !outline && !underTopic && skipOffscreenClassName,
+          underTopic && cn("relative", topicLineClassName(props.firstInGroup)),
           sortable?.isDragging && "relative z-20",
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
@@ -2115,7 +2128,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
                 // Lines titles up with the folder name, past its chevron and icon.
-                outline ? "ps-3" : inFolder && "ps-9",
+                outline ? "ps-3" : inFolder && !underTopic && "ps-9",
+                underTopic && cn(TOPIC_ROW_CLASS_NAME, "[content-visibility:auto]"),
               )}
               onClick={handleClick}
               onFocusCapture={prepareSnooze}
@@ -2143,7 +2157,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   <ProjectFavicon
                     project={props.project}
                     fallbackProjects={projectIconFallbacks}
-                    className="size-4"
+                    className={props.besideTopics ? "size-5" : "size-4"}
                   />
                 ) : null}
               </span>
@@ -2425,12 +2439,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
 
   if (variant === "overview") {
-    // The line from the topic's icon, or from the row above, to this row's title.
-    const connector = (first: boolean) =>
-      cn(
-        "before:pointer-events-none before:absolute before:left-5 before:z-10 before:w-2.5 before:rounded-bl-md before:border-b before:border-l before:border-sidebar-foreground/20",
-        first ? "before:-top-1 before:h-5.25" : "before:-top-4.5 before:h-8.75",
-      );
     return (
       <li
         data-thread-item={inTopic ? threadKey : undefined}
@@ -2444,7 +2452,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         )}
       >
         <div
-          className={cn(inTopic && "relative", inTopic && connector(props.firstInGroup === true))}
+          className={cn(inTopic && "relative", inTopic && topicLineClassName(props.firstInGroup))}
         >
           <ThreadHoverCardTrigger
             card={detailsTooltip}
@@ -2463,8 +2471,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 className={cn(
                   rowSurfaceClassName,
                   "flex items-center gap-2.5",
-                  // Lines the title up with the topic's name.
-                  inTopic ? "ml-8 h-8.5 w-auto pr-2.5 pl-2" : "h-9 px-2.5",
+                  inTopic ? TOPIC_ROW_CLASS_NAME : "h-9 px-2.5",
                 )}
                 onClick={handleClick}
                 onPointerEnter={intentPrefetch.onPointerEnter}
@@ -2509,7 +2516,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             }}
             className={cn(
               "relative flex h-8.5 w-full cursor-pointer items-center rounded-md pr-2.5 pl-10 text-left text-xs text-secondary-label outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              connector(false),
+              topicLineClassName(false),
             )}
           >
             {props.topicFold > 0 ? gt`Show ${{ count: props.topicFold }} more` : gt`Show less`}

@@ -866,6 +866,9 @@ function useSidebarThreads(input: {
   };
 }
 
+/** A thread snoozed without a time wakes last. */
+const wakesAt = (thread: EnvironmentThreadShell) => Date.parse(thread.snoozedUntil ?? "9999-12-31");
+
 function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const {
     threads,
@@ -973,7 +976,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     ),
     workingThreads: partition.workingThreads,
     overview,
-    snoozedThreads: partition.snoozedThreads,
+    snoozedThreads: workingShelfEnabled
+      ? partition.snoozedThreads.toSorted((left, right) => wakesAt(left) - wakesAt(right))
+      : partition.snoozedThreads,
     settledThreads: partition.settledThreads,
     visibleThreads: partition.visibleThreads,
     searchableThreads: partition.searchableThreads,
@@ -1699,7 +1704,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     sections: [
       ["pinned", pinnedThreads],
       ["active", projectFolders === null ? activeThreads : []],
-      ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
+      // The overview lists snoozed threads straight under Snoozed, in the order they wake.
+      ["snoozed", snoozedShelfExpanded && !overviewEnabled ? visibleSnoozedThreads : []],
       ["settled", settledShelfExpanded ? renderedSettledThreads : []],
     ],
     routeKey: routeRowThreadKey,
@@ -4376,13 +4382,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ? overviewEnabled
                               ? "folder"
                               : "outline"
-                            : folderRow
-                              ? folderRowsMultiline
-                                ? "folder-multiline"
-                                : "folder"
-                              : isCard
-                                ? "card"
-                                : "slim";
+                            : overviewEnabled && section === "snoozed"
+                              ? "folder"
+                              : folderRow
+                                ? folderRowsMultiline
+                                  ? "folder-multiline"
+                                  : "folder"
+                                : isCard
+                                  ? "card"
+                                  : "slim";
                       return (
                         <Row
                           key={isShortcut ? `shortcut:${threadKey}` : threadKey}
@@ -4399,8 +4407,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           lastInGroup={
                             outline?.collapsed === true || outline?.members.at(-1) === thread
                           }
+                          besideTopics={overviewEnabled && !isCard}
                           firstInGroup={
-                            outline?.collapsed === true || outline?.members[0] === thread
+                            outline
+                              ? outline.collapsed || outline.members[0] === thread
+                              : visibleSnoozedThreads[0] === thread
                           }
                           followsGroupDrag={
                             !isShortcut && outline !== undefined && outline === draggedOutline
