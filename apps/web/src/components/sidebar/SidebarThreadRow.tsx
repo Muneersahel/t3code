@@ -173,14 +173,8 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
-import {
-  OverviewActivity,
-  OverviewHelperCount,
-  OverviewHelpers,
-  OverviewPullRequest,
-  TopicIconTile,
-} from "./SidebarOverviewDetails";
-import { currentHelpers, pressingPullRequest } from "./sidebarOverview.logic";
+import { OverviewHelperCount, OverviewPullRequest, TopicIconTile } from "./SidebarOverviewDetails";
+import { activeHelpers, pressingPullRequest } from "./sidebarOverview.logic";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -342,8 +336,6 @@ function SidebarThreadTooltip({
   branchMismatch,
   terminalStatus,
   terminalProcessCount,
-  overviewStatus,
-  onOpenHelper,
 }: {
   thread: SidebarThreadSummary;
   project: ProjectFaviconProject | null;
@@ -362,9 +354,6 @@ function SidebarThreadTooltip({
   } | null;
   terminalStatus: TerminalStatusIndicator | null;
   terminalProcessCount: number;
-  /** Set for a one-line overview row, whose card carries what the row leaves out. */
-  overviewStatus?: ReturnType<typeof resolveSidebarThreadStatus> | undefined;
-  onOpenHelper?: ((threadRef: ScopedThreadRef) => void) | undefined;
 }) {
   const driverKind = providerEntry?.driverKind ?? null;
   const worktreePath = thread.worktreePath?.trim();
@@ -379,37 +368,18 @@ function SidebarThreadTooltip({
       <ThreadHoverCard
         title={thread.title}
         footer={
-          <>
-            {supportsMultiplePullRequests &&
-            thread.pullRequests.some((link) => link.source !== "stack-dismissed") ? (
-              <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
-                <ThreadPullRequestsMiniList
-                  environmentId={thread.environmentId}
-                  projectId={thread.projectId}
-                  pullRequests={thread.pullRequests}
-                />
-              </div>
-            ) : null}
-            {overviewStatus && onOpenHelper ? (
-              <OverviewHelpers
-                thread={thread}
-                providerEntryByInstanceId={providerEntryByInstanceId}
-                onOpen={onOpenHelper}
+          supportsMultiplePullRequests &&
+          thread.pullRequests.some((link) => link.source !== "stack-dismissed") ? (
+            <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
+              <ThreadPullRequestsMiniList
+                environmentId={thread.environmentId}
+                projectId={thread.projectId}
+                pullRequests={thread.pullRequests}
               />
-            ) : null}
-          </>
+            </div>
+          ) : null
         }
       >
-        {overviewStatus?.topStatus ? (
-          <ThreadTopStatusLabel
-            topStatus={overviewStatus.topStatus}
-            status={overviewStatus.status}
-            thread={thread}
-          />
-        ) : null}
-        {overviewStatus ? (
-          <OverviewActivity thread={thread} status={overviewStatus.status} />
-        ) : null}
         {projectDisplayName ? (
           <div className="flex min-w-0 items-center gap-2">
             {project ? (
@@ -1273,8 +1243,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const threadStatus = resolveSidebarThreadStatus(thread, lastVisitedAt, props.wokeAt, gt);
-  const { isUnread, status, isWoke, topStatus } = threadStatus;
+  const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
+    thread,
+    lastVisitedAt,
+    props.wokeAt,
+    gt,
+  );
   // A row under its topic steps back like other rows; a shortcut stands out.
   const inTopic = variant === "overview" && props.section !== "working";
   const shouldRecede =
@@ -1325,8 +1299,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       branchMismatch={branchMismatch}
       terminalStatus={terminalStatus}
       terminalProcessCount={terminalProcessCount}
-      overviewStatus={variant === "overview" ? threadStatus : undefined}
-      onOpenHelper={onThreadActivate}
     />
   );
 
@@ -1549,7 +1521,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variant === "overview" &&
     (topStatus !== null ||
       pressingPullRequest(thread) !== null ||
-      currentHelpers(thread.id, helpers).active.length > 0);
+      activeHelpers(thread.id, helpers).length > 0);
 
   // A spacer on the title's line takes the free space, so the title keeps its natural width.
   const titleStretches =

@@ -1,11 +1,9 @@
 import { GitRefName, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
-import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "../../test-fixtures";
 import {
-  currentHelpers,
   foldedTopicThreads,
   isProjectTopic,
   latestFirstInTopics,
@@ -48,42 +46,6 @@ describe("withProjectTopics", () => {
     });
     expect(withProjectTopics([settled, snoozed], nameOf)).toEqual([settled, snoozed]);
   });
-});
-
-it("shows helpers that finished beside a running one, not those from earlier work", () => {
-  const parent = ThreadId.make("parent");
-  const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, minute));
-  const helper = (id: string, startedAt: number, completedAt: number | null) => ({
-    ...makeThreadFixture({ id: ThreadId.make(id) }).source,
-    lineage: {
-      rootThreadId: parent,
-      parentThreadId: parent,
-      relationshipToParent: "subagent" as const,
-    },
-    status: completedAt === null ? ("running" as const) : ("completed" as const),
-    activityRunStatus: completedAt === null ? ("running" as const) : null,
-    activityRunStartedAt: completedAt === null ? at(startedAt) : null,
-    latestRunCompletedAt: completedAt === null ? null : at(completedAt),
-  });
-  const earlier = helper("earlier", 0, 5);
-  const beside = helper("beside", 10, 12);
-  const running = helper("running", 10, null);
-  const native = (id: string, createdAt: number) => ({
-    ...helper(id, 0, 0),
-    createdAt: at(createdAt),
-    latestRunCompletedAt: null,
-  });
-
-  const both = currentHelpers(parent, [
-    earlier,
-    beside,
-    running,
-    native("native-earlier", 2),
-    native("native-beside", 10),
-  ]);
-  expect(both.active.map(({ id }) => id)).toEqual(["running"]);
-  expect(both.finished.map(({ id }) => id)).toEqual(["beside", "native-beside"]);
-  expect(currentHelpers(parent, [earlier, beside])).toEqual({ active: [], finished: [] });
 });
 
 it("lists a topic's latest thread first, below its pinned ones, and leaves topics in place", () => {

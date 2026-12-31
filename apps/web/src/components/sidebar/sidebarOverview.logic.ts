@@ -10,7 +10,6 @@ import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-suba
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell, ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
-import * as DateTime from "effect/DateTime";
 
 import type { SidebarThreadSummary } from "../../types";
 
@@ -215,33 +214,13 @@ export const storedThread = (thread: SidebarThreadSummary) => sourceThreads.get(
 export const storedThreadGroup = (thread: SidebarThreadSummary): ThreadGroup | null =>
   storedThread(thread).group ?? null;
 
-const millis = (at: DateTime.Utc | null | undefined) => (at ? DateTime.toEpochMillis(at) : 0);
-
-const SAME_BATCH_MS = 60_000;
-
-/**
- * The helpers a thread is running, and the ones that finished beside them. Helpers from earlier
- * work ended before the oldest running one began, so they stay out.
- */
-export function currentHelpers(
+export const activeHelpers = (
   threadId: ThreadId,
   descendants: ReadonlyArray<OrchestrationV2ThreadShell>,
-) {
-  const children = descendants.filter(
-    (shell) => shell.lineage.parentThreadId === threadId && shell.archivedAt === null,
-  );
-  const active = children.filter(isSubagentShellActive);
-  if (active.length === 0) return { active, finished: [] };
-  const since = Math.min(
-    ...active.map((shell) => millis(shell.activityRunStartedAt ?? shell.createdAt)),
-  );
-  const finished = children.filter(
+) =>
+  descendants.filter(
     (shell) =>
-      !isSubagentShellActive(shell) &&
-      // A helper the provider runs itself records no end, so its start decides.
-      (shell.latestRunCompletedAt
-        ? millis(shell.latestRunCompletedAt) >= since
-        : millis(shell.createdAt) >= since - SAME_BATCH_MS),
+      shell.lineage.parentThreadId === threadId &&
+      shell.archivedAt === null &&
+      isSubagentShellActive(shell),
   );
-  return { active, finished };
-}

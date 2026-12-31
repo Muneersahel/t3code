@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { OverviewHelperCount, OverviewPullRequest } from "../sidebar/SidebarOverviewDetails";
-import { currentHelpers, threadPullRequestNeed } from "../sidebar/sidebarOverview.logic";
+import { activeHelpers, threadPullRequestNeed } from "../sidebar/sidebarOverview.logic";
 import type { SidebarProviderEntry } from "../sidebar/SidebarThreadRow";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -101,7 +101,7 @@ export function ThreadDetailsHelpers(props: { threadRef: ScopedThreadRef; childr
   const gt = useGT();
   const { threadRef } = props;
   const thread = useQuietThreadShell(threadRef);
-  const { active } = currentHelpers(threadRef.threadId, useDescendantSubagentShells(threadRef));
+  const active = activeHelpers(threadRef.threadId, useDescendantSubagentShells(threadRef));
   const entries = useAtomValue(sidebarProviderEntriesAtom).get(threadRef.environmentId);
   if (!thread || active.length === 0) return props.children;
   return (
