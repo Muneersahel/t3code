@@ -14,7 +14,7 @@ import { Link } from "@tanstack/react-router";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, RotateCcwIcon, TrendingUpIcon } from "lucide-react";
+import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -521,12 +521,7 @@ function LimitRow({
             <span className="truncate text-muted-foreground">{name}</span>
           ) : null}
           <span className="ms-auto flex shrink-0 items-center gap-2 tabular-nums">
-            {reset ? (
-              <span className="flex items-center gap-1">
-                <RotateCcwIcon aria-hidden className="size-3" />
-                {reset.duration}
-              </span>
-            ) : null}
+            {reset ? <span>{reset.duration}</span> : null}
             <span
               className={cn(
                 "inline-flex items-center gap-0.5 font-medium",
