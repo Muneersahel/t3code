@@ -701,6 +701,26 @@ describe("Working shelf (beta)", () => {
         expect(listed.map(({ key }) => key)).toEqual(target.activeOrder);
       });
 
+      it("joins a topic on any of its rows, from above and from below", () => {
+        const topics = [
+          heading("X"),
+          member("x1", "X"),
+          heading("Y"),
+          member("y1", "Y"),
+          member("y2", "Y"),
+          heading("Z"),
+          member("z1", "Z"),
+        ].map((item): SidebarListItem =>
+          item.kind === "marker" ? item : { ...item, topic: true },
+        );
+        const list = [marker("pinned-header"), marker("pinned-divider"), ...topics];
+        for (const drag of ["x1", "z1"])
+          for (const over of ["heading:Y", "y1", "y2"])
+            expect(resolveSidebarDropTarget(list, drag, over)?.group, `${drag} on ${over}`).toBe(
+              "Y",
+            );
+      });
+
       it("drops at the visible edges of a collapsed group that shows only the open thread", () => {
         const collapsed = (open: string): readonly SidebarListItem[] => [
           marker("pinned-divider"),

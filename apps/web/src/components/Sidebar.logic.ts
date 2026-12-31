@@ -233,6 +233,8 @@ export type SidebarListItem =
       readonly group?: string;
       /** A member of a collapsed group. It keeps its place in the order and draws no row. */
       readonly hidden?: true;
+      /** Its group sorts its own threads, so a drop on any of its rows joins it. */
+      readonly topic?: true;
     }
   | {
       /** A thread group's heading. Its members follow it. */
@@ -241,6 +243,7 @@ export type SidebarListItem =
       readonly section: SidebarSection;
       readonly group: string;
       readonly collapsed?: true;
+      readonly topic?: true;
     }
   | { readonly kind: "marker"; readonly marker: SidebarListMarker };
 
@@ -323,7 +326,7 @@ export function resolveSidebarDropTarget(
     }
   } else if (over.kind === "group" && !down) {
     // A collapsed heading takes the drop, whichever member the open thread leaves visible.
-    if (over.collapsed || !inGroup(items[overIndex + 1], over.group)) at += 1;
+    if (over.collapsed || over.topic || !inGroup(items[overIndex + 1], over.group)) at += 1;
   } else if (down && over.kind === "thread" && over.group !== undefined) {
     // Below a collapsed group's visible row, the drop lands past the rows it hides.
     while (hiddenIn(rest[at], over.group)) at += 1;
@@ -362,7 +365,9 @@ export function resolveSidebarDropTarget(
         ? before.group
         : before?.kind === "thread" &&
             before.group !== undefined &&
-            (inGroup(after, before.group) || before.group === own)
+            (inGroup(after, before.group) ||
+              before.group === own ||
+              (over.kind === "thread" && over.topic && over.group === before.group))
           ? before.group
           : null;
   const loose = (item: SidebarListItem | undefined) =>

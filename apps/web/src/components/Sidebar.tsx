@@ -2898,6 +2898,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   section,
                   group,
                   ...(outline.collapsed ? { collapsed: true as const } : {}),
+                  ...(overviewEnabled ? { topic: true as const } : {}),
                 },
               ]
             : []),
@@ -2911,6 +2912,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             foldedThreadKeys.has(key)
               ? { hidden: true }
               : {}),
+            ...(overviewEnabled ? { topic: true } : {}),
           },
         ];
       });
@@ -2957,7 +2959,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? ":" + item.group + (item.hidden ? ":hidden" : "")
             : item.kind === "group" && item.collapsed
               ? ":collapsed"
-              : ""),
+              : "") +
+          ("topic" in item ? ":topic" : ""),
     )
     .join("\n");
   const [sidebarListItemsState, setSidebarListItems] = useState(sidebarListItemsFresh);
