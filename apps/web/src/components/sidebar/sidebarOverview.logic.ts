@@ -131,6 +131,9 @@ const PROJECT_TOPIC_PREFIX = "project:";
 /** A topic drawn for a project's ungrouped threads. No thread stores it. */
 export const isProjectTopic = (groupId: string) => groupId.startsWith(PROJECT_TOPIC_PREFIX);
 
+export const projectTopicId = (projectName: string) =>
+  `${PROJECT_TOPIC_PREFIX}${projectName.toLowerCase()}`;
+
 interface TopicThread {
   readonly topicId: string;
   readonly thread: SidebarThreadSummary;
@@ -158,7 +161,7 @@ export function withProjectTopics(
     const name = projectNameOf(thread);
     if (name === null) return thread;
     const group = groupByName.get(name.toLowerCase()) ?? {
-      id: `${PROJECT_TOPIC_PREFIX}${name.toLowerCase()}`,
+      id: projectTopicId(name),
       name,
     };
     const cached = topicThreads.get(thread);

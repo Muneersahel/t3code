@@ -46,6 +46,7 @@ import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
+  readEnvironmentThreadGroupsEnabled,
   readThreadShell,
   useDescendantSubagentShells,
   useProjects,
@@ -53,8 +54,12 @@ import {
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
-import { useEnvironmentIdentities } from "../state/environments";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "../state/session";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -2097,6 +2102,93 @@ describe("sidebar thread group collapse", () => {
     await userEvent.click(screen.getByText("active-1", { exact: true }), { button: "right" });
     await expect.element(page.getByText("Delete (1)", { exact: true })).toBeVisible();
     await userEvent.keyboard("{Escape}");
+  });
+
+  it("moves a thread into a closed group whose heading it is dropped on", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    const collapsedKey = "t3code:sidebar:collapsed-groups";
+    stack.defer(() => window.localStorage.removeItem(collapsedKey));
+    window.localStorage.setItem(collapsedKey, JSON.stringify(["closed"]));
+    const shop = project("shop");
+    const open = { id: "open", name: "Open" };
+    const closed = { id: "closed", name: "Closed" };
+    const threads = [open, open, closed].map((group, index) =>
+      makeThreadFixture({
+        environmentId: shop.environmentId,
+        projectId: shop.id,
+        id: ThreadId.make(`thread-${index}`),
+        title: `Thread ${index}`,
+        group,
+        activeOrderKey: `a${index}`,
+      }),
+    );
+    const run = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    vi.mocked(useProjects).mockReturnValue([shop]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([shop.environmentId]));
+    vi.mocked(readEnvironmentThreadGroupsEnabled).mockReturnValue(true);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([shop.environmentId]);
+    vi.mocked(useEnvironmentsWithScope).mockReturnValue(new Set([shop.environmentId]));
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(run);
+    stack.defer(() => {
+      vi.mocked(readEnvironmentThreadGroupsEnabled).mockReset();
+      vi.mocked(useConnectedEnvironmentIds).mockReset();
+      vi.mocked(useEnvironmentsWithScope).mockReset();
+      vi.mocked(useEnvironmentScope).mockReset();
+      vi.mocked(readEnvironmentScope).mockReset();
+      vi.mocked(useOrchestrationCommand).mockReset();
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const row = screen.getByTestId("sidebar-row-topic").filter({ hasText: "Thread 1" });
+    await expect.element(row).toBeInTheDocument();
+    const heading = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="group:active:closed"]',
+    )!;
+    const start = row.element().getBoundingClientRect();
+    const pointer = (type: string, y: number, buttons: number) =>
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        isPrimary: true,
+        pointerId: 1,
+        button: 0,
+        buttons,
+        clientX: start.x + 40,
+        clientY: y,
+      });
+    await act(() => {
+      row.element().dispatchEvent(pointer("pointerdown", start.y + 8, 1));
+      document.dispatchEvent(pointer("pointermove", start.y + 16, 1));
+    });
+    const middle = () => {
+      const { top, height } = heading.getBoundingClientRect();
+      return top + height / 2;
+    };
+    const target = middle();
+    await act(() => document.dispatchEvent(pointer("pointermove", target, 1)));
+    // The heading stays under the pointer and shows that it takes the thread.
+    await expect.element(heading).toHaveAttribute("data-thread-move-over");
+    expect(middle()).toBeCloseTo(target, 0);
+    await act(() => document.dispatchEvent(pointer("pointerup", target, 0)));
+    await expect
+      .poll(() => run.mock.calls.map(([value]) => value.input))
+      .toContainEqual({ threadId: threads[1]!.id, group: closed, expectedGroup: open });
+    expect(heading.hasAttribute("data-thread-move-over")).toBe(false);
   });
 });
 

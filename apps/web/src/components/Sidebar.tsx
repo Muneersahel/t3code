@@ -202,6 +202,7 @@ import type { SidebarThreadSummary } from "../types";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import {
   isProjectTopic,
+  projectTopicId,
   storedThread,
   storedThreadGroup,
   foldedTopicThreads,
@@ -1320,7 +1321,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     /** The group the dragged thread would join or stay in. */
     readonly targetGroup: string | null;
     readonly contextDrag: boolean;
-    /** The pointer is on a project folder the thread can move to. */
+    /** The pointer is on a project folder or closed group the thread can move to. */
     readonly overFolder: boolean;
     /** How far drop hints and a row turning into a card can reach past the list end. */
     readonly reach: number;
@@ -1328,6 +1329,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
   const contextDragKeyRef = useRef<string | null>(null);
   const folderMoveRowRef = useRef<HTMLElement | null>(null);
+  /** Moves a thread into the group of a heading row. Null when the group cannot take it. */
+  const planGroupMoveRef = useRef<(threadKey: string, headingId: string) => (() => void) | null>(
+    () => null,
+  );
   const dragScrollRef = useRef<{
     readonly viewport: Element;
     readonly top: number;
@@ -2326,7 +2331,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (projectFolders !== null && dragState?.activeSection !== "pinned") ||
     dragState?.contextDrag === true ||
     dragState?.activeSection === "working";
-  // Over a folder that takes the thread, the lifted row goes home so it does not cover the folder.
+  // Over a folder or closed group that takes the thread, the lifted row goes home so it does not
+  // cover its name.
   // The section labels stay, or the folder would move away from the pointer.
   const rowsAtRest = isContextDrag || dragState?.overFolder === true;
   const dragTargetSection = rowsAtRest ? null : (dragState?.targetSection ?? null);
@@ -2405,6 +2411,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const project = members.find((member) => !member.archivedAt && !member.isScratch);
     return project ? { row, thread, projectId: project.id } : null;
   };
+  // The closed group a lone thread would join.
+  const resolveGroupMove = (point: { x: number; y: number }) => {
+    const key = contextDragKeyRef.current;
+    const thread = key === null ? undefined : threadByKeyRef.current.get(key);
+    const headings = threadListRef.current?.querySelectorAll<HTMLElement>(
+      ':is([data-sidebar-row^="group:active:"], [data-sidebar-row^="group:pinned:"])[aria-expanded="false"]',
+    );
+    if (key === null || !thread || !headings) return null;
+    for (const row of headings) {
+      const item = row.closest("li");
+      if (!item) continue;
+      // Sorting shifts the heading. Its place at rest decides, or it would dodge the pointer.
+      const shift = new DOMMatrixReadOnly(getComputedStyle(item).transform).m42;
+      const { top, bottom } = item.getBoundingClientRect();
+      if (point.y < top - shift || point.y >= bottom - shift) continue;
+      const move = planGroupMoveRef.current(key, row.dataset.sidebarRow!);
+      return move && { row, thread, move };
+    }
+    return null;
+  };
   const showFolderMoveTarget = (row: HTMLElement | null) => {
     if (folderMoveRowRef.current === row) return;
     folderMoveRowRef.current?.removeAttribute("data-thread-move-over");
@@ -2426,7 +2452,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
     // Search results cannot reorder, so their context preview starts inside the list.
     const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
-    const folderMove = contextDrag ? null : resolveFolderMove(point);
+    const folderMove = contextDrag ? null : (resolveFolderMove(point) ?? resolveGroupMove(point));
     const overFolder = folderMove !== null;
     const scroll = dragScrollRef.current;
     const updateDragState = () =>
@@ -2477,7 +2503,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       return true;
     }
-    if (!pointerOutsideThreadList(point)) return false;
+    if (!pointerOutsideThreadList(point)) {
+      const groupMove = resolveGroupMove(point);
+      groupMove?.move();
+      return groupMove !== null;
+    }
     restoreDragScroll();
     dropThreadContext(point, contextDragThreads());
     return true;
@@ -2929,6 +2959,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     threadByKey,
     operableEnvironments,
   });
+  // The stored group a thread joins under a heading. A project's topic is no stored group: it takes
+  // only that project's threads, out of their own group.
+  const storedGroupUnder = (thread: EnvironmentThreadShell, groupId: string) => {
+    if (!isProjectTopic(groupId)) return groupOutlinesByGroup.get(groupId)?.group;
+    const name = projectDisplayNameByKey.get(`${thread.environmentId}:${thread.projectId}`);
+    return name != null && projectTopicId(name) === groupId ? null : undefined;
+  };
   const draggedKey = dragState?.activeKey;
   const dragActivationY = dragState?.activationY;
   // What dropping the dragged row on `overId` does. Null when the drop changes nothing.
@@ -3006,11 +3043,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     )
       return null;
     const from = storedThreadGroup(thread)?.id ?? null;
-    // A project topic is no stored group, so a drop there takes the thread out of its own.
-    const to =
-      target.group === null || isProjectTopic(target.group)
-        ? null
-        : groupOutlinesByGroup.get(target.group)?.group;
+    const to = target.group === null ? null : storedGroupUnder(thread, target.group);
+    // Without this, a drop under another project's topic would send the thread to its own.
+    if (
+      to === undefined &&
+      (listed === "pinned" || listed === "active") &&
+      target.group !== (thread.group?.id ?? null)
+    )
+      return null;
     // A thread that comes back from Snoozed or Settled keeps its group wherever it lands.
     const group =
       to === undefined ||
@@ -3037,18 +3077,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     return { target, thread, source, group, plan };
   };
+  // A closed group takes a thread by pointer, in `resolveGroupMove`. As a sorting target its
+  // heading would slide away from the pointer.
+  const takesByPointer = (threadKey: string, headingId: string) => {
+    const section = sectionByThreadKey.get(threadKey);
+    const outline = groupOutlines.get(headingId);
+    return (
+      (section === "pinned" || section === "active") &&
+      outline?.collapsed === true &&
+      (outline.section === "pinned" || outline.section === "active")
+    );
+  };
   const dndCollisionDetection =
     draggedKey === undefined
       ? createSidebarCollisionDetection(() => true)
-      : createSidebarCollisionDetection((id) => planDrop(draggedKey, id) !== null, {
-          items: sidebarListItems,
-          activationY: dragActivationY ?? null,
-        });
-  const handleThreadDragEnd = (event: DragEndEvent) => {
-    // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
-    const overId = event.collisions?.[0]?.id ?? event.over?.id;
-    const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));
-    if (planned === null) return;
+      : createSidebarCollisionDetection(
+          (id) => !takesByPointer(draggedKey, id) && planDrop(draggedKey, id) !== null,
+          { items: sidebarListItems, activationY: dragActivationY ?? null },
+        );
+  const commitDrop = (planned: NonNullable<ReturnType<typeof planDrop>>) => {
     const { plan, target, thread: activeThread, group } = planned;
     const activeKey = threadShellKey(activeThread);
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
@@ -3198,6 +3245,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
+  const handleThreadDragEnd = (event: DragEndEvent) => {
+    // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
+    const overId = event.collisions?.[0]?.id ?? event.over?.id;
+    const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));
+    if (planned !== null) commitDrop(planned);
+  };
+  const planGroupMove = (threadKey: string, headingId: string) => {
+    const thread = threadByKey.get(threadKey);
+    const outline = groupOutlines.get(headingId);
+    const section = sectionByThreadKey.get(threadKey);
+    if (
+      !thread ||
+      !outline ||
+      (section !== "pinned" && section !== "active") ||
+      thread.group?.id === outline.group.id ||
+      !reorderableKeys.has(threadKey) ||
+      !readEnvironmentThreadGroupsEnabled(thread.environmentId)
+    )
+      return null;
+    const group = storedGroupUnder(thread, outline.group.id);
+    if (group === undefined) return null;
+    // The drop's key writes keep both groups in place. With no room for them, the thread still joins.
+    const planned = planDrop(threadKey, headingId);
+    return () =>
+      planned?.group
+        ? commitDrop(planned)
+        : void setThreadGroups([{ thread: storedThread(thread), group }]);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed list's group moves to the stable drag callbacks
+  useLayoutEffect(() => {
+    planGroupMoveRef.current = planGroupMove;
+  });
   const performSnooze = async (
     threadRef: ScopedThreadRef,
     preset: Pick<SnoozePreset, "snoozedUntil">,
