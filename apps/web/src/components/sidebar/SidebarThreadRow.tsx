@@ -1047,6 +1047,8 @@ type SidebarThreadRowProps = {
   multiplePullRequestsSupported: boolean;
   isPinned: boolean;
   sortable?: SortableThreadRowBag | undefined;
+  /** Shortcut rows: a press that can become a drag. */
+  onLift?: ((threadRef: ScopedThreadRef, event: PointerEvent) => void) | undefined;
   dropVerb: SidebarDropVerb | null;
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
@@ -2487,6 +2489,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         data-thread-item={inTopic ? threadKey : undefined}
         data-sidebar-section={props.section}
         {...sortableRootProps}
+        {...(props.onLift
+          ? {
+              // React bubbles events from the portaled menus here; only the row's own DOM counts.
+              onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+                const target = event.target as Element;
+                if (event.currentTarget.contains(target) && !target.closest("button, input"))
+                  props.onLift?.(threadRef, event.nativeEvent);
+              },
+            }
+          : {})}
         {...(fileDropHandlers ?? {})}
         className={cn(
           "shrink-0 list-none",

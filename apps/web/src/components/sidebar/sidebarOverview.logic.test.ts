@@ -14,6 +14,7 @@ import {
   storedThreadGroup,
   pressingPullRequest,
   threadPullRequestNeed,
+  topicMoveKeys,
   withProjectTopics,
 } from "./sidebarOverview.logic";
 
@@ -132,6 +133,26 @@ it("folds a long topic to its pinned, latest and open threads", () => {
   expect(ids("oldest")).toEqual(["day-2", "day-3"]);
   // Two rows would fold, one of them open: the button would save nothing.
   expect(foldedTopicThreads(members.slice(0, 7), "oldest").size).toBe(0);
+});
+
+it("moves a thread between topics without moving either topic", () => {
+  const placeKeys = new Map([
+    ["a1", "b"],
+    ["a2", "k"],
+    ["b1", "d"],
+    ["b2", "x"],
+  ]);
+  const move = (id: string, from: string[], to: string[]) => {
+    const keys = topicMoveKeys({ id, from, to, placeKeys, writable: new Set(placeKeys.keys()) });
+    const after = new Map(placeKeys);
+    for (const assignment of keys!) after.set(assignment.id, assignment.orderKey);
+    return (...ids: string[]) => ids.map((other) => after.get(other)!).toSorted()[0];
+  };
+  // "a1" holds its topic's place. No key fits between "a2" and "b1".
+  const left = move("a1", ["a1", "a2"], ["b1", "b2"]);
+  expect([left("a2"), left("a1", "b1", "b2")]).toEqual(["b", "d"]);
+  const right = move("b2", ["b1", "b2"], ["a1", "a2"]);
+  expect([right("a1", "a2", "b2"), right("b1")]).toEqual(["b", "d"]);
 });
 
 describe("overview shortcuts", () => {

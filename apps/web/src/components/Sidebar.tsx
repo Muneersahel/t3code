@@ -208,6 +208,7 @@ import {
   foldedTopicThreads,
   latestFirstInTopics,
   overviewShortcuts,
+  topicMoveKeys,
   withProjectTopics,
 } from "./sidebar/sidebarOverview.logic";
 import { ProjectFavicon } from "./ProjectFavicon";
@@ -505,6 +506,7 @@ function deriveSidebarReorderKeys(input: {
     return {
       pinnedKeysById: EMPTY_ORDER_KEYS,
       activeKeysById: EMPTY_ORDER_KEYS,
+      placeKeysById: EMPTY_ORDER_KEYS,
       reorderableKeys: EMPTY_REORDERABLE_KEYS,
     };
   }
@@ -520,6 +522,7 @@ function deriveSidebarReorderKeys(input: {
     input.visibleThreads,
   );
   for (const [thread, key] of sortKeys) activeKeysById.set(threadShellKey(thread), key);
+  const placeKeysById = new Map(activeKeysById);
   // A drop reads a topic's place from its first row, which is its latest thread and not the one
   // that holds the place. Hand the topic's keys out in row order.
   for (const members of threadGroups(input.activeThreads).values()) {
@@ -533,7 +536,7 @@ function deriveSidebarReorderKeys(input: {
       reorderableKeys.add(key);
     }
   }
-  return { pinnedKeysById, activeKeysById, reorderableKeys };
+  return { pinnedKeysById, activeKeysById, placeKeysById, reorderableKeys };
 }
 
 function scrollSidebarToTop(content: HTMLElement | null) {
@@ -1135,7 +1138,13 @@ function checkThreadOperations(
 const SIDEBAR_DRAG_DISTANCE = 6;
 
 // dnd-kit's 20% edge zone at full speed runs the list away while the pointer rests near the bottom.
-const SIDEBAR_AUTO_SCROLL: AutoScrollOptions = { threshold: { x: 0, y: 0.05 }, acceleration: 3 };
+const SIDEBAR_AUTO_SCROLL_EDGE = 0.05;
+const SIDEBAR_AUTO_SCROLL: AutoScrollOptions = {
+  threshold: { x: 0, y: SIDEBAR_AUTO_SCROLL_EDGE },
+  acceleration: 3,
+};
+/** Pixels a frame. */
+const SIDEBAR_SHORTCUT_SCROLL_STEP = 6;
 
 const SIDEBAR_DRAG_LABEL_HEIGHT = 24;
 
@@ -1328,6 +1337,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } | null>(null);
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
   const contextDragKeyRef = useRef<string | null>(null);
+  const shortcutDragRef = useRef(false);
+  const shortcutScrollFrameRef = useRef(0);
   const folderMoveRowRef = useRef<HTMLElement | null>(null);
   /** Moves a thread into the group of a heading row. Null when the group cannot take it. */
   const planGroupMoveRef = useRef<(threadKey: string, headingId: string) => (() => void) | null>(
@@ -2339,6 +2350,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
+    shortcutDragRef.current = false;
+    cancelAnimationFrame(shortcutScrollFrameRef.current);
     const scroll = dragScrollRef.current;
     dragScrollRef.current = null;
     endThreadContextDrag();
@@ -2411,14 +2424,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const project = members.find((member) => !member.archivedAt && !member.isScratch);
     return project ? { row, thread, projectId: project.id } : null;
   };
-  // The closed group a lone thread would join.
+  // The group a lone thread would join: for a shortcut the one under the pointer, else a closed one.
   const resolveGroupMove = (point: { x: number; y: number }) => {
     const key = contextDragKeyRef.current;
     const thread = key === null ? undefined : threadByKeyRef.current.get(key);
-    const headings = threadListRef.current?.querySelectorAll<HTMLElement>(
+    const list = threadListRef.current;
+    if (key === null || !thread || !list) return null;
+    if (shortcutDragRef.current) {
+      const under = document
+        .elementFromPoint(point.x, point.y)
+        ?.closest("li")
+        ?.querySelector<HTMLElement>("[data-sidebar-row]")?.dataset;
+      const headingId = under?.sidebarParent ?? under?.sidebarRow;
+      const row =
+        headingId === undefined
+          ? null
+          : list.querySelector<HTMLElement>(`[data-sidebar-row="${CSS.escape(headingId)}"]`);
+      const move = row && planGroupMoveRef.current(key, headingId!);
+      return move && { row, thread, move };
+    }
+    const headings = list.querySelectorAll<HTMLElement>(
       ':is([data-sidebar-row^="group:active:"], [data-sidebar-row^="group:pinned:"])[aria-expanded="false"]',
     );
-    if (key === null || !thread || !headings) return null;
     for (const row of headings) {
       const item = row.closest("li");
       if (!item) continue;
@@ -2767,6 +2794,69 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
     });
   };
+  // dnd-kit scrolls the list for sorted rows only.
+  const scrollForShortcut = (point: { x: number; y: number }) => {
+    cancelAnimationFrame(shortcutScrollFrameRef.current);
+    const viewport = threadListRef.current?.closest('[data-slot="scroll-area-viewport"]');
+    if (!viewport || pointerOutsideThreadList(point)) return;
+    const { top, bottom, height } = viewport.getBoundingClientRect();
+    const edge = height * SIDEBAR_AUTO_SCROLL_EDGE;
+    const step = point.y > bottom - edge ? 1 : point.y < top + edge ? -1 : 0;
+    if (step === 0) return;
+    shortcutScrollFrameRef.current = requestAnimationFrame(() => {
+      const before = viewport.scrollTop;
+      viewport.scrollTop += step * SIDEBAR_SHORTCUT_SCROLL_STEP;
+      if (viewport.scrollTop !== before) dragShortcutTo(point);
+    });
+  };
+  const dragShortcutTo = (point: { x: number; y: number }) => {
+    const key = contextDragKeyRef.current;
+    const thread = key === null ? undefined : threadByKeyRef.current.get(key);
+    if (!thread) return false;
+    if (!moveThreadContextDrag(point))
+      moveThreadContextDragGhost(point, { title: thread.title.trim() || gt`Thread`, count: 1 });
+    scrollForShortcut(point);
+    return true;
+  };
+  // A shortcut holds no place in the list, so dnd-kit does not sort it. It can only join a topic or
+  // go to the composer.
+  const startShortcutDrag = useStableCallback((threadRef: ScopedThreadRef, event: PointerEvent) => {
+    if (
+      !event.isPrimary ||
+      event.button !== 0 ||
+      event.pointerType === "touch" ||
+      optimisticDrop !== null
+    )
+      return;
+    const activeKey = scopedThreadKey(threadRef);
+    if (renamingThreadKey === activeKey) return;
+    dragSensorRef.current = new SidebarPointerSensor({
+      active: activeKey,
+      event,
+      options: { ...pointerSensorOptions, onMove: dragShortcutTo },
+      onStart: () => {
+        contextDragKeyRef.current = activeKey;
+        shortcutDragRef.current = true;
+        listMotionRef.current?.suspend();
+        setDragState({
+          activeKey,
+          activeSection: "working",
+          targetSection: null,
+          targetGroup: null,
+          contextDrag: false,
+          overFolder: false,
+          reach: 0,
+          occurredAt: new Date().toISOString(),
+          activationY: null,
+        });
+      },
+      onMove: () => {},
+      onPending: () => {},
+      onAbort: () => {},
+      onCancel: () => {},
+      onEnd: () => {},
+    });
+  });
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
@@ -2948,17 +3038,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     connectedEnvironmentIds.map((environmentId) => ({ environmentId })),
     AuthOrchestrationOperateScope,
   );
-  const { pinnedKeysById, activeKeysById, reorderableKeys } = deriveSidebarReorderKeys({
-    enabled: dragState !== null,
-    threads: topicThreads,
-    activeThreads,
-    visibleThreads,
-    workingShelfEnabled,
-    inboxReturnAt,
-    draggableThreadKeys,
-    threadByKey,
-    operableEnvironments,
-  });
+  const { pinnedKeysById, activeKeysById, placeKeysById, reorderableKeys } =
+    deriveSidebarReorderKeys({
+      enabled: dragState !== null,
+      threads: topicThreads,
+      activeThreads,
+      visibleThreads,
+      workingShelfEnabled,
+      inboxReturnAt,
+      draggableThreadKeys,
+      threadByKey,
+      operableEnvironments,
+    });
   // The stored group a thread joins under a heading. A project's topic is no stored group: it takes
   // only that project's threads, out of their own group.
   const storedGroupUnder = (thread: EnvironmentThreadShell, groupId: string) => {
@@ -2969,8 +3060,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const draggedKey = dragState?.activeKey;
   const dragActivationY = dragState?.activationY;
   // What dropping the dragged row on `overId` does. Null when the drop changes nothing.
-  const planDrop = (activeKey: string, overId: string) => {
-    const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId);
+  const planDrop = (activeKey: string, overId: string, items = sidebarListItems) => {
+    const target = resolveSidebarDropTarget(items, activeKey, overId);
     if (target === null) return null;
     const outline = groupOutlines.get(activeKey);
     const listed = outline?.section ?? sectionByThreadKey.get(activeKey);
@@ -3022,7 +3113,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return null;
     // An unpinned member of a pinned group lists under Pinned. A drop there pins it.
     const source = listed === "pinned" && thread.pinnedAt == null ? "active" : listed;
-    const plan = planSidebarThreadDrop({
+    const planned = planSidebarThreadDrop({
       activeKey,
       activeSection: source,
       activePinned: thread.pinnedAt != null,
@@ -3035,6 +3126,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       activeOrder: activeKeys,
       activeKeysById,
     });
+    // Topics sort their own threads, so only the places of the two topics need keys.
+    const topicMove =
+      overviewEnabled &&
+      source === "active" &&
+      target.section === "active" &&
+      target.group !== null &&
+      thread.pinnedAt == null
+        ? topicMoveKeys({
+            id: activeKey,
+            from: (outlines.get(activeKey)?.members ?? []).map(threadShellKey),
+            to: (groupOutlinesByGroup.get(target.group)?.members ?? []).map(threadShellKey),
+            placeKeys: placeKeysById,
+            writable: reorderableKeys,
+          })
+        : null;
+    const plan = topicMove
+      ? ({
+          kind: "move-active",
+          order: target.activeOrder,
+          assignments: topicMove,
+          unpin: false,
+          unsettle: false,
+          unsnooze: false,
+        } as const)
+      : planned;
     // A pin with no key goes to the top of Pinned, and the thread's group would go with it.
     if (
       (listed === "pinned" || target.group !== null) &&
@@ -3267,9 +3383,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const group = storedGroupUnder(thread, outline.group.id);
     if (group === undefined) return null;
     // The drop's key writes keep both groups in place. With no room for them, the thread still joins.
-    const planned = planDrop(threadKey, headingId);
+    const planned = planDrop(
+      threadKey,
+      headingId,
+      // Above an open group's heading the drop would land outside it.
+      sidebarListItems.map((item) =>
+        item.kind === "group" && item.key === headingId ? { ...item, collapsed: true } : item,
+      ),
+    );
     return () =>
-      planned?.group
+      planned?.group && planned.target.group === outline.group.id
         ? commitDrop(planned)
         : void setThreadGroups([{ thread: storedThread(thread), group }]);
   };
@@ -4488,6 +4611,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <Row
                           key={isShortcut ? `shortcut:${threadKey}` : threadKey}
                           sortableId={threadKey}
+                          onLift={isShortcut ? startShortcutDrag : undefined}
                           contextDrag={rowsAtRest}
                           sortableDisabled={
                             renamingThreadKey === threadKey ||

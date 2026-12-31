@@ -1,3 +1,4 @@
+import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
@@ -106,6 +107,41 @@ export function latestFirstInTopics(
   return threads.map((thread) =>
     thread.group ? (topics.get(thread.group.id)?.next().value ?? thread) : thread,
   );
+}
+
+/**
+ * The key writes that move a thread to another topic and keep both topics in place. A topic lists
+ * where its lowest key sorts, so the thread goes right above the new topic's lowest key, and the
+ * next holder in the old topic takes the thread's key. Null when a key is missing or not writable.
+ */
+export function topicMoveKeys(input: {
+  readonly id: string;
+  readonly from: readonly string[];
+  readonly to: readonly string[];
+  readonly placeKeys: ReadonlyMap<string, string | null>;
+  readonly writable: ReadonlySet<string>;
+}): ReadonlyArray<{ readonly id: string; readonly orderKey: string }> | null {
+  const { id, placeKeys, writable } = input;
+  const holder = (ids: readonly string[]) =>
+    ids
+      .flatMap((member) => {
+        const key = placeKeys.get(member);
+        return key == null || member === id ? [] : [{ id: member, key }];
+      })
+      .toSorted((left, right) => (left.key < right.key ? -1 : 1))[0];
+  const own = placeKeys.get(id);
+  const place = holder(input.to);
+  if (own == null || !place || !writable.has(id)) return null;
+  let above: string | null = null;
+  for (const key of placeKeys.values())
+    if (key !== null && key > place.key && (above === null || key < above)) above = key;
+  const orderKey = pinOrderKeyBetween(place.key, above);
+  if (orderKey === null) return null;
+  const heir = holder(input.from);
+  return [
+    { id, orderKey },
+    ...(heir && own < heir.key && writable.has(heir.id) ? [{ id: heir.id, orderKey: own }] : []),
+  ];
 }
 
 const RECENT_TOPIC_THREADS = 4;
