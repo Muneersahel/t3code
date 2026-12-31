@@ -142,7 +142,7 @@ import {
   snoozeWakeLabel,
   type SnoozePreset,
 } from "../Sidebar.snooze";
-import { useQuietThreadShell } from "../../state/entities";
+import { useDescendantSubagentShells, useQuietThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
@@ -180,7 +180,7 @@ import {
   OverviewPullRequest,
   TopicIconTile,
 } from "./SidebarOverviewDetails";
-import { pressingPullRequest, threadNeedsYou } from "./sidebarOverview.logic";
+import { currentHelpers, pressingPullRequest } from "./sidebarOverview.logic";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -962,29 +962,32 @@ function OverviewStatus(props: {
   const gt = useGT();
   const { topStatus, status, thread } = props;
   const pullRequest = pressingPullRequest(thread);
-  const need = pullRequest?.need;
-  if (pullRequest && need && need !== "open")
-    return (
-      <SharedTooltipTrigger
-        side="right"
-        render={
-          <button
-            type="button"
-            onClick={(event) => props.onOpenPullRequest(event, pullRequest.link.url)}
-            onPointerDown={(event) => event.stopPropagation()}
-            className="-mr-1.5 inline-flex h-full cursor-pointer items-center rounded-md px-1.5 outline-none hover:bg-sidebar-foreground/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          />
-        }
-        label={gt`Open pull request #${{ number: pullRequest.link.number }}`}
-      >
-        <OverviewPullRequest need={need} />
-      </SharedTooltipTrigger>
-    );
+  const waits = pullRequest?.need === "open";
+  const pullRequestButton = pullRequest && (
+    <SharedTooltipTrigger
+      side="right"
+      render={
+        <button
+          type="button"
+          onClick={(event) => props.onOpenPullRequest(event, pullRequest.link.url)}
+          onPointerDown={(event) => event.stopPropagation()}
+          className={cn(
+            "inline-flex h-5 cursor-pointer items-center rounded-md outline-none hover:bg-sidebar-foreground/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            waits ? "-mx-1 px-1" : "-mr-1.5 px-1.5",
+          )}
+        />
+      }
+      label={gt`Open pull request #${{ number: pullRequest.link.number }}`}
+    >
+      <OverviewPullRequest need={pullRequest.need} />
+    </SharedTooltipTrigger>
+  );
+  if (pullRequest && !waits) return pullRequestButton;
   const asks = topStatus !== null && status !== "ready" && topStatus.icon !== "connection";
   const runs = status === "preparing" || status === "working" || status === "waiting";
   return (
     <span className="inline-flex items-center gap-1.5 text-xs">
-      {need === "open" ? <OverviewPullRequest need="open" /> : null}
+      {pullRequestButton}
       {topStatus === null ? (
         <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
       ) : (
@@ -1538,8 +1541,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isActive: props.isActive,
   });
 
-  // What the thread needs stays put on hover, so a click on it never lands on Settle.
-  const keepsStatus = variant === "overview" && threadNeedsYou(thread);
+  const helpers = useDescendantSubagentShells(variant === "overview" ? threadRef : null);
+  // Marks stay put on hover, so a click on one never lands on Settle. Only a plain time gives way.
+  const keepsStatus =
+    variant === "overview" &&
+    (topStatus !== null ||
+      pressingPullRequest(thread) !== null ||
+      currentHelpers(thread.id, helpers).active.length > 0);
 
   // A spacer on the title's line takes the free space, so the title keeps its natural width.
   const titleStretches =
@@ -2353,12 +2361,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   }
 
   const overviewStatus = (
-    <OverviewStatus
-      topStatus={topStatus}
-      status={status}
-      thread={thread}
-      onOpenPullRequest={handlePrClick}
-    />
+    <span className="inline-flex items-center gap-2.5">
+      {props.preview ? null : (
+        <OverviewHelperCount
+          thread={thread}
+          providerEntryByInstanceId={props.providerEntryByInstanceId}
+        />
+      )}
+      <OverviewStatus
+        topStatus={topStatus}
+        status={status}
+        thread={thread}
+        onOpenPullRequest={handlePrClick}
+      />
+    </span>
   );
   const statusSlot = sortable?.isDragging ? (
     dragDestination
@@ -2385,15 +2401,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         )}
       >
         {variant === "overview" ? (
-          <span className="inline-flex items-center gap-2.5">
-            {props.preview ? null : (
-              <OverviewHelperCount
-                thread={thread}
-                providerEntryByInstanceId={props.providerEntryByInstanceId}
-              />
-            )}
-            {keepsStatus ? null : overviewStatus}
-          </span>
+          keepsStatus ? null : (
+            overviewStatus
+          )
         ) : statusInSlot && statusNode !== null ? (
           statusNode
         ) : timeInStatusSlot ? (

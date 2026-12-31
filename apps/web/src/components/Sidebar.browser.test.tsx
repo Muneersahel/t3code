@@ -1815,7 +1815,7 @@ it("lists shortcuts to what needs the user and what ran last above the topics", 
   await expect.poll(() => titles("sidebar-row-shortcut")).toEqual(named("finished"));
 });
 
-it("keeps a hovered row's buttons clear of its pin and helpers", async () => {
+it("keeps a hovered row's pin and helpers in place, clear of its buttons", async () => {
   await using _viewport = await useDesktopViewport();
   using stack = new DisposableStack();
   const style = document.createElement("style");
@@ -1855,8 +1855,13 @@ it("keeps a hovered row's buttons clear of its pin and helpers", async () => {
   )!.parentElement!;
   const shown = () => helpers.checkVisibility({ opacityProperty: true });
   expect(shown()).toBe(true);
+  const { left } = helpers.getBoundingClientRect();
   await row.hover();
-  await expect.poll(shown).toBe(false);
+  const settle = row.getByRole("button", { name: "Settle thread" }).element();
+  await expect.poll(() => settle.checkVisibility({ opacityProperty: true })).toBe(true);
+  expect(shown()).toBe(true);
+  expect(helpers.getBoundingClientRect().left).toBeCloseTo(left, 0);
+  expect(settle.getBoundingClientRect().right).toBeLessThanOrEqual(left);
   const pin = row.element().querySelector(".lucide-pin")!.getBoundingClientRect();
   const snooze = row
     .getByRole("button", { name: /snooze/i })
@@ -1865,7 +1870,10 @@ it("keeps a hovered row's buttons clear of its pin and helpers", async () => {
   expect(pin.right).toBeLessThanOrEqual(snooze.left);
 });
 
-it("keeps what a thread needs in place on hover, and opens its pull request", async () => {
+it.each([
+  ["Merge", false],
+  ["Pull request open", true],
+])("keeps %s in place on hover, and opens the pull request", async (name, isDraft) => {
   await using _viewport = await useDesktopViewport();
   using stack = new DisposableStack();
   const style = document.createElement("style");
@@ -1896,7 +1904,7 @@ it("keeps what a thread needs in place on hover, and opens its pull request", as
           title: "Change",
           headBranch: GitRefName.make("change"),
           baseBranch: GitRefName.make("main"),
-          isDraft: false,
+          isDraft,
           updatedAt: null,
           syncedAt: "2026-01-01T00:00:00.000Z",
           mergeability: "mergeable" as const,
@@ -1914,7 +1922,7 @@ it("keeps what a thread needs in place on hover, and opens its pull request", as
     </SidebarProvider>,
   );
   const row = screen.getByTestId("sidebar-row-shortcut");
-  const merge = row.getByText("Merge", { exact: true });
+  const merge = row.getByText(name, { exact: true });
   await expect.element(merge).toBeInTheDocument();
   const before = merge.element().getBoundingClientRect();
   await row.hover();
@@ -1925,7 +1933,7 @@ it("keeps what a thread needs in place on hover, and opens its pull request", as
   const after = merge.element().getBoundingClientRect();
   expect(after.left).toBeCloseTo(before.left, 0);
   expect(settle.element().getBoundingClientRect().right).toBeLessThanOrEqual(after.left);
-  await row.getByRole("button", { name: "Merge" }).click();
+  await row.getByRole("button", { name }).click();
   await expect.poll(() => openExternal.mock.calls).toEqual([[url]]);
 });
 
