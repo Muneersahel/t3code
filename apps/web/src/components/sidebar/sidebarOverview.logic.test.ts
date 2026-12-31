@@ -12,6 +12,7 @@ import {
   overviewShortcuts,
   storedThread,
   storedThreadGroup,
+  pressingPullRequest,
   threadPullRequestNeed,
   withProjectTopics,
 } from "./sidebarOverview.logic";
@@ -174,7 +175,10 @@ describe("overview shortcuts", () => {
   });
 
   it("shows the most pressing pull request, and waits while the agent works or asks", () => {
-    expect(needOf({}, { mergeability: "conflicting" })).toBe("conflict");
+    const conflict = { ...pullRequest({ mergeability: "conflicting" }), number: 2 };
+    expect(
+      pressingPullRequest(makeThreadFixture({ pullRequests: [pullRequest({}), conflict] })),
+    ).toEqual({ link: conflict, need: "conflict" });
     expect(
       threadPullRequestNeed(
         makeThreadFixture({ pullRequests: [pullRequest({})], hasPendingUserInput: true }),

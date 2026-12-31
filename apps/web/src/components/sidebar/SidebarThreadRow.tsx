@@ -180,7 +180,7 @@ import {
   OverviewPullRequest,
   TopicIconTile,
 } from "./SidebarOverviewDetails";
-import { threadPullRequestNeed } from "./sidebarOverview.logic";
+import { pressingPullRequest, threadNeedsYou } from "./sidebarOverview.logic";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -957,11 +957,29 @@ function OverviewStatus(props: {
   topStatus: ReturnType<typeof resolveSidebarThreadStatus>["topStatus"];
   status: ThreadListStatus;
   thread: SidebarThreadSummary;
+  onOpenPullRequest: (event: ReactMouseEvent<HTMLElement>, url: string) => void;
 }) {
   const gt = useGT();
   const { topStatus, status, thread } = props;
-  const need = threadPullRequestNeed(thread);
-  if (need !== null && need !== "open") return <OverviewPullRequest need={need} />;
+  const pullRequest = pressingPullRequest(thread);
+  const need = pullRequest?.need;
+  if (pullRequest && need && need !== "open")
+    return (
+      <SharedTooltipTrigger
+        side="right"
+        render={
+          <button
+            type="button"
+            onClick={(event) => props.onOpenPullRequest(event, pullRequest.link.url)}
+            onPointerDown={(event) => event.stopPropagation()}
+            className="-mr-1.5 inline-flex h-full cursor-pointer items-center rounded-md px-1.5 outline-none hover:bg-sidebar-foreground/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          />
+        }
+        label={gt`Open pull request #${{ number: pullRequest.link.number }}`}
+      >
+        <OverviewPullRequest need={need} />
+      </SharedTooltipTrigger>
+    );
   const asks = topStatus !== null && status !== "ready" && topStatus.icon !== "connection";
   const runs = status === "preparing" || status === "working" || status === "waiting";
   return (
@@ -1520,6 +1538,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isActive: props.isActive,
   });
 
+  // What the thread needs stays put on hover, so a click on it never lands on Settle.
+  const keepsStatus = variant === "overview" && threadNeedsYou(thread);
+
   // A spacer on the title's line takes the free space, so the title keeps its natural width.
   const titleStretches =
     variant !== "card" ||
@@ -1553,8 +1574,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
-        // A wrapped title keeps one weight: a heavier selected one can take a second line.
-        shouldRecede || titleWraps ? "font-normal" : "font-medium",
+        keepsStatus && "min-w-0",
+        shouldRecede ? "font-normal" : "font-medium",
         isRegeneratingTitle
           ? "relative truncate text-muted-foreground"
           : variant !== "slim"
@@ -2331,6 +2352,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     );
   }
 
+  const overviewStatus = (
+    <OverviewStatus
+      topStatus={topStatus}
+      status={status}
+      thread={thread}
+      onOpenPullRequest={handlePrClick}
+    />
+  );
   const statusSlot = sortable?.isDragging ? (
     dragDestination
   ) : (
@@ -2363,7 +2392,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 providerEntryByInstanceId={props.providerEntryByInstanceId}
               />
             )}
-            <OverviewStatus topStatus={topStatus} status={status} thread={thread} />
+            {keepsStatus ? null : overviewStatus}
           </span>
         ) : statusInSlot && statusNode !== null ? (
           statusNode
@@ -2428,9 +2457,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               }
             >
               <CheckIcon className="size-3.5" />
-              <T>Settle</T>
+              {keepsStatus ? null : <T>Settle</T>}
             </SharedTooltipTrigger>
           ) : null}
+        </span>
+      ) : null}
+      {keepsStatus ? (
+        <span className="ml-2.5 flex items-center text-secondary-label tabular-nums">
+          {overviewStatus}
         </span>
       ) : null}
       {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}

@@ -13,9 +13,16 @@ import {
 } from "@t3tools/client-runtime/environment";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
+import { readLocalApi } from "../localApi";
 import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  GitRefName,
+  EnvironmentId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -1856,6 +1863,70 @@ it("keeps a hovered row's buttons clear of its pin and helpers", async () => {
     .element()
     .getBoundingClientRect();
   expect(pin.right).toBeLessThanOrEqual(snooze.left);
+});
+
+it("keeps what a thread needs in place on hover, and opens its pull request", async () => {
+  await using _viewport = await useDesktopViewport();
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const openExternal = vi.fn(async (_url: string) => {});
+  vi.mocked(readLocalApi).mockReturnValue({ shell: { openExternal } } as never);
+  stack.defer(() => vi.mocked(readLocalApi).mockRestore());
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  const shop = project("shop");
+  const url = "https://github.com/shop/app/pull/47";
+  const thread = {
+    ...threadShell(shop.id, 0),
+    pullRequests: [
+      {
+        host: "github.com",
+        repository: "shop/app",
+        number: 47,
+        url,
+        source: "created" as const,
+        linkedAt: "2026-01-01T00:00:00.000Z",
+        stack: null,
+        snapshot: {
+          state: "open" as const,
+          title: "Change",
+          headBranch: GitRefName.make("change"),
+          baseBranch: GitRefName.make("main"),
+          isDraft: false,
+          updatedAt: null,
+          syncedAt: "2026-01-01T00:00:00.000Z",
+          mergeability: "mergeable" as const,
+        },
+      },
+    ],
+  };
+  vi.mocked(useProjects).mockReturnValue([shop]);
+  vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([shop.environmentId]));
+  vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const row = screen.getByTestId("sidebar-row-shortcut");
+  const merge = row.getByText("Merge", { exact: true });
+  await expect.element(merge).toBeInTheDocument();
+  const before = merge.element().getBoundingClientRect();
+  await row.hover();
+  const settle = row.getByRole("button", { name: "Settle thread" });
+  const shown = (element: Element) => element.checkVisibility({ opacityProperty: true });
+  await expect.poll(() => shown(settle.element())).toBe(true);
+  expect(shown(merge.element())).toBe(true);
+  const after = merge.element().getBoundingClientRect();
+  expect(after.left).toBeCloseTo(before.left, 0);
+  expect(settle.element().getBoundingClientRect().right).toBeLessThanOrEqual(after.left);
+  await row.getByRole("button", { name: "Merge" }).click();
+  await expect.poll(() => openExternal.mock.calls).toEqual([[url]]);
 });
 
 it("lists snoozed threads straight under Snoozed, the next to wake first", async () => {

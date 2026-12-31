@@ -33,16 +33,24 @@ function linkNeed({ snapshot, watch }: ThreadPullRequestLink): PullRequestNeed {
     : "open";
 }
 
-/** The most pressing need of the thread's open pull requests, or null when none is open. */
-export function threadPullRequestNeed(thread: SidebarThreadSummary): PullRequestNeed | null {
-  const needs = new Set(
-    (thread.pullRequests ?? [])
-      .filter((link) => link.source !== "stack-dismissed" && link.snapshot?.state === "open")
-      .map(linkNeed),
-  );
-  const need = PULL_REQUEST_NEEDS.find((candidate) => needs.has(candidate)) ?? null;
+/** The thread's open pull request with the most pressing need, or null when none is open. */
+export function pressingPullRequest(
+  thread: SidebarThreadSummary,
+): { readonly link: ThreadPullRequestLink; readonly need: PullRequestNeed } | null {
+  const [pressing] = (thread.pullRequests ?? [])
+    .filter((link) => link.source !== "stack-dismissed" && link.snapshot?.state === "open")
+    .map((link) => ({ link, need: linkNeed(link) }))
+    .toSorted(
+      (left, right) =>
+        PULL_REQUEST_NEEDS.indexOf(left.need) - PULL_REQUEST_NEEDS.indexOf(right.need),
+    );
+  if (!pressing) return null;
   // Until the agent stops, the pull request is still its work.
-  return need !== null && resolveThreadListRowStatus(thread) !== "ready" ? "open" : need;
+  return resolveThreadListRowStatus(thread) === "ready" ? pressing : { ...pressing, need: "open" };
+}
+
+export function threadPullRequestNeed(thread: SidebarThreadSummary): PullRequestNeed | null {
+  return pressingPullRequest(thread)?.need ?? null;
 }
 
 export function threadNeedsYou(thread: SidebarThreadSummary): boolean {
