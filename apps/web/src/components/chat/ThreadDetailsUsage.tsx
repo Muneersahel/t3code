@@ -73,7 +73,7 @@ export interface ThreadDetailsUsageInput {
 }
 
 export function openUsageLimits() {
-  saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
+  saveUsagePagePreferences({ metric: "limits" });
 }
 
 export function ThreadDetailsUsage({

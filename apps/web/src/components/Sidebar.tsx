@@ -2387,7 +2387,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const members = groupDragThreads(key);
     if (members.length > 0)
       return members.map((member) => scopeThreadRef(member.environmentId, member.id));
-    const listed = orderedThreadKeysRef.current;
+    const listed = navigationKeysRef.current;
     // A search result can be a selected thread the list hides; it then drags alone.
     const dragsSelection =
       useThreadSelectionStore.getState().selectedThreadKeys.has(key) && listed.includes(key);
@@ -3507,7 +3507,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       const selectedThreadKeys = [...useThreadSelectionStore.getState().selectedThreadKeys];
-      const threadKeys = selectedListedThreadKeys(orderedThreadKeysRef.current);
+      const threadKeys = selectedListedThreadKeys(navigationKeysRef.current);
       if (threadKeys.length === 0) return;
       const count = threadKeys.length;
       const selectionNow = new Date();
@@ -4825,7 +4825,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 />
                               ) : null
                             }
-                            tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
                             topicThreadsLive={overviewEnabled ? liveThreadKeys : undefined}
                             canEdit={
                               !isProjectTopic(outline.group.id) &&

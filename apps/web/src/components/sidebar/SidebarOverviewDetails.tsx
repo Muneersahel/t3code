@@ -7,7 +7,7 @@ import { cn } from "~/lib/utils";
 import { useDescendantSubagentShells } from "../../state/entities";
 import type { SidebarThreadSummary } from "../../types";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { groupIconColor, projectIconTintClassName } from "../../projectIconColors";
+import { projectIconColorClassName } from "../../projectIconColors";
 import { ThreadGroupIcon } from "../ProjectFavicon";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { activeHelpers, type PullRequestNeed } from "./sidebarOverview.logic";
@@ -18,8 +18,8 @@ export function TopicIconTile(props: { icon: NonNullable<ThreadGroup["icon"]> })
   return (
     <span
       className={cn(
-        "relative isolate grid size-5 shrink-0 place-items-center overflow-hidden rounded-[25%] before:absolute before:inset-0 before:-z-10",
-        projectIconTintClassName(groupIconColor(props.icon) ?? "gray"),
+        "relative isolate grid size-5 shrink-0 place-items-center overflow-hidden rounded-[25%] before:absolute before:inset-0 before:-z-10 before:bg-current/10",
+        projectIconColorClassName(props.icon.kind === "emoji" ? "gray" : props.icon.color),
       )}
     >
       <ThreadGroupIcon icon={props.icon} className="size-3.5" />

@@ -1557,7 +1557,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
         keepsStatus && "min-w-0",
-        shouldRecede ? "font-normal" : "font-medium",
+        // A wrapped title keeps one weight: a heavier selected one can take a second line.
+        shouldRecede || titleWraps ? "font-normal" : "font-medium",
         isRegeneratingTitle
           ? "relative truncate text-muted-foreground"
           : variant !== "slim"
@@ -2414,8 +2415,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           ) : null}
           {showSnoozeButton ? (
             <SnoozeMenuButton
+              prepare={snoozePrepared}
               open={snoozeMenuOpen}
-              onOpenChange={setSnoozeMenuOpen}
+              onOpenChange={handleSnoozeOpenChange}
               onSnooze={handleSnoozePreset}
               timestampFormat={props.timestampFormat}
               environmentId={thread.environmentId}
@@ -2501,6 +2503,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   inTopic ? TOPIC_ROW_CLASS_NAME : "h-9 px-2.5",
                 )}
                 onClick={handleClick}
+                onFocusCapture={prepareSnooze}
+                onPointerOverCapture={prepareSnooze}
                 onPointerEnter={intentPrefetch.onPointerEnter}
                 onPointerLeave={intentPrefetch.onPointerLeave}
                 onPointerDown={intentPrefetch.onPointerDown}

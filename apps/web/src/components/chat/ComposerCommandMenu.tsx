@@ -48,6 +48,11 @@ import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
 import type { SlashMenuGroup } from "./composerSlashCommandSearch";
+import {
+  type ComposerMenuHighlight,
+  resolveComposerMenuActiveItemId,
+  useComposerMenuActiveItemId,
+} from "./composerMenuHighlight";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
 export type ComposerCommandItem = ComposerCommandItemKind & {
@@ -416,21 +421,6 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
     if (props.isActive && row) queueMicrotask(() => onHighlighted(props.item.id, row));
   }, [props.isActive, props.item.id]);
 
-  const descriptionRef = useRef<HTMLSpanElement>(null);
-  const [descriptionTruncated, setDescriptionTruncated] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the rendered description so only cut-off text gets a tooltip
-  useLayoutEffect(() => {
-    const description = descriptionRef.current;
-    if (!props.isActive || !description) {
-      setDescriptionTruncated(false);
-      return;
-    }
-    const measure = () =>
-      setDescriptionTruncated(description.scrollWidth > description.clientWidth);
-    measure();
-    return observeResize(description, measure);
-  }, [props.isActive]);
-
   const row = (
     <CommandItem
       ref={rowRef}
@@ -509,23 +499,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
             props.item.label
           )}
         </span>
-        <Tooltip open={descriptionTruncated && !props.descriptionDismissed}>
-          <TooltipTrigger
-            tabIndex={-1}
-            render={
-              <span
-                ref={descriptionRef}
-                dir={props.item.type === "path" ? "ltr" : "auto"}
-                className="min-w-0 flex-1 truncate text-left text-secondary-label text-xs"
-              />
-            }
-          >
-            {props.item.description}
-          </TooltipTrigger>
-          <TooltipPopup dir={props.item.type === "path" ? "ltr" : undefined}>
-            {props.item.description}
-          </TooltipPopup>
-        </Tooltip>
+        <ItemDescription item={props.item} isActive={props.isActive} />
         {props.item.type === "more" ? (
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-secondary-label" />
         ) : null}
