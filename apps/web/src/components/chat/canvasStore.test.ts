@@ -64,7 +64,7 @@ describe("chat canvas model", () => {
   });
 
   describe("while a panel transition hides the open card", () => {
-    // Comfortable chat width; the card fits beside the chat from 1012 px.
+    // Comfortable chat width; the card fits beside the chat above 1016 px.
     const settled = (width: number, maxChatWidth = 736): ChatCanvasMeasurements => ({
       ...measurements(width),
       maxChatWidth,
@@ -144,7 +144,7 @@ describe("chat canvas model", () => {
 
     it("keeps the chat still while the panel slides past it", () => {
       const opening = transitioning(settled(1116), 576, 936);
-      expect(resolve(opening).chat).toEqual({ left: 68, width: 736, insetStart: 0, insetEnd: 64 });
+      expect(resolve(opening).chat).toEqual({ left: 50, width: 736, insetStart: 0, insetEnd: 100 });
     });
 
     it("carries on from the interrupted frame when a transition is replaced", () => {
